@@ -205,9 +205,22 @@
         "TC-MAP-02",
         "TC-MAP-03",
         "TC-MAP-04",
-        "TC-MAP-05"
+        "TC-MAP-05",
+        "TC-MAP-06",
+        "TC-MAP-07"
       ],
       "timeoutSeconds": 1800
+    },
+    "gm-panel-check": {
+      "kind": "test",
+      "batch": "gm-panel-check",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-File",
+        "./.ai-workspace/scripts/check-gm-panel.ps1"
+      ],
+      "timeoutSeconds": 120
     }
   }
 }

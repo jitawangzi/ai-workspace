@@ -127,16 +127,15 @@ description: 模块级双轨自动化验收与多态配表矩阵扫描测试专�
    - 新套件实现 `ModuleAcceptanceSuite` 接口，放置在 `game/src/main/java/cn/game/games/net/game/gm/acceptance/suites/` 目录；
    - 在 `ModuleAcceptanceEngine` 私有构造器（`game/src/main/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptanceEngine.java`）中调用 `registerSuite(new XxxModuleAcceptanceSuite())` 完成内置注册。
 2. **在真实服务器运行环境（`GameServer` + `CrossServer` + `LoginServer`）中执行全面验收（核心强制环节）**：
-   - 先通过 `Task Run -Profile compile` 完成最新代码编译；
-   - 使用内置的真实集群验收脚本一键启动/连接所需服务器节点并触发 `requireLiveCluster = true` 正式环境验收：
+   - 使用内置的真实集群验收脚本一键启动/连接所需服务器节点并触发 `requireLiveCluster = true` 正式环境验收（加 `-AutoCompile` 可先编译最新代码，`-ForceRestartServers` 会先停止既有测试节点并拦截 `18080` 非受管端口占用冲突）：
      ```powershell
-     pwsh -NoProfile -File ./.ai-workspace/scripts/run-live-module-acceptance.ps1 -ModuleId <0x..> -Mode ALL -AutoStartServers
+     pwsh -NoProfile -File ./.ai-workspace/scripts/run-live-module-acceptance.ps1 -ModuleId <0x..> -Mode ALL -AutoStartServers -ForceRestartServers -AutoCompile
      ```
-     - 该脚本会自动检查 `http://127.0.0.1:18080/gm-console/api/workbench/acceptance/suites` 返回的 `clusterTopology`（含 `requiredServerTypes`、`activeServers` 与 `missingServerTypes`）；
-     - 若套件声明了 `ServerType.Game` 与 `ServerType.Cross`（如 `GuildModuleAcceptanceSuite`），脚本在 `-AutoStartServers` 模式下会自动按需拉起真实 `GameServer` + `CrossServer`（加 `-IncludeLogin` 可同时拉起 `LoginServer`，加 `-ForceRestartServers` 可强制重启已有测试节点以确保运行最新编译代码；也可预先通过 `run_server.ps1 -Action Prepare/Start -IncludeCross -ConfirmDataScope` 或 `run_game.bat` + `run_cross.bat` 启动集群），等待所有必需节点完成启动并在 ZooKeeper / `ActiveServerListManager` 中注册就绪（`clusterTopology.ready == true`），然后向 `POST /gm-console/api/workbench/acceptance/run` 发起带 `"requireLiveCluster": true` 的全量验收请求；
-     - 必须确认真实集群返回的报告中：`clusterTopology.liveServerRuntime == true`、`clusterTopology.ready == true`、`provisionFailures == 0`、`fixtureDefects == 0`，且所有 `CONTRACT` 与 `MATRIX_SCAN` 用例在真实服务器集群中走完完整链路。
+     - 常用扩展参数：`-IncludeLogin`（拉起 `LoginServer`）、`-ExpectedPanelFile <panel-id>.html`（校验真服同时扫描可见对应业务测试页）、`-StartupTimeoutSeconds <秒>`（默认 `120`）、`-MaxMatrixRows <行>`（默认 `2000`）、`-RequestTimeoutSeconds <秒>`（默认 `300`）、`-GameId/-CrossId/-LoginId`；
+     - 该脚本会自动检查 `http://127.0.0.1:18080/gm-console/api/workbench/acceptance/suites` 返回的 `clusterTopology`（含 `requiredServerTypes`、`activeServers` 与 `missingServerTypes`），等待所需节点在 ZooKeeper / `ActiveServerListManager` 中就绪（`clusterTopology.ready == true`）后向 `POST /gm-console/api/workbench/acceptance/run` 发起 `"requireLiveCluster": true` 全量验收；
+     - 必须确认报告 JSON（`ModuleAcceptanceReport.toMap()`）中：`success == true`、`failedCases == 0`、`statusCounts.provisionFailed == 0`、`statusCounts.fixtureDefect == 0`、`statusCounts.sutFailure == 0`、`statusCounts.assertionFailed == 0`、`clusterTopology.liveServerRuntime == true` 且 `clusterTopology.ready == true`。
 3. **编写/更新 JUnit 自动化回归测试**：
-   - 在 `game/src/test/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptancePlatformTest.java`（或对应模块验收测试类）中补充对该 `moduleId` 的 `CONTRACT`、`MATRIX_SCAN`、集群拓扑元数据与单条 `caseId` 重试断言；
+   - 在 `game/src/test/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptancePlatformTest.java`（或对应模块验收测试类）中补充对该 `moduleId` 的 `CONTRACT`、`MATRIX_SCAN`、集群拓扑元数据与单条 `caseId` 重试断言，并同步 `.ai-workspace/context/test-suites/module-acceptance-platform.json` 与 `.ai-workspace/context/verification-commands.json`；
    - 通过 `Task Run -Profile compile-tests` 与 `module-acceptance-platform` 留存 SOP 标准测试证据。
 4. **向用户输出结构化验收总结**：
    - 汇总：① 真实服务器集群拓扑就绪状态（`GameServer` / `CrossServer` 在线节点 ID 与真实跨服 RPC 调用链路）；② 关联规格文档核对结论（含 `[SPEC_CODE_MISMATCH]` 与 `[DOC_DRIFT_WARNING]` 清单）；③ 轨道一契约用例覆盖列表；④ 轨道二配表扫描总行数、多态分支覆盖率及实测发现的真实配表/代码缺陷明细。

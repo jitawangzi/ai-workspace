@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     在真实服务器集群环境 (GameServer + CrossServer + LoginServer) 中运行模块双轨自动化验收套件。
-    支持连接已运行的本地 GameServer/CrossServer，或加 -AutoStartServers 自动按需编译并拉起所需服务节点，验收完成后仅停止本脚本新拉起的进程。
+    支持连接已运行的本地 GameServer/CrossServer，或加 -AutoStartServers 自动拉起所需服务节点（加 -AutoCompile 可先执行 Maven 编译），验收完成后仅停止本脚本新拉起的进程。
 #>
 [CmdletBinding()]
 param(
@@ -28,7 +28,11 @@ param(
 
     [switch]$ForceRestartServers,
 
+    [switch]$AutoCompile,
+
     [switch]$IncludeLogin,
+
+    [string]$ExpectedPanelFile = '',
 
     [string]$GameId = 'game_test',
 
@@ -36,7 +40,9 @@ param(
 
     [string]$LoginId = 'login_test',
 
-    [int]$StartupTimeoutSeconds = 120
+    [int]$StartupTimeoutSeconds = 120,
+
+    [int]$RequestTimeoutSeconds = 300
 )
 
 $ErrorActionPreference = 'Stop'
@@ -143,7 +149,13 @@ function Start-ClusterProcess([string]$App, [string]$NodeId, [string]$LogDir) {
         '--add-opens=java.base/java.lang=ALL-UNNAMED',
         '--add-opens=java.base/java.util=ALL-UNNAMED',
         '-Dio.netty.tryReflectionSetAccessible=true',
-        '-Dzookeeper.clientCnxnSocket=org.apache.zookeeper.ClientCnxnSocketNetty',
+        '-Dzookeeper.clientCnxnSocket=org.apache.zookeeper.ClientCnxnSocketNetty'
+    )
+    if ($App -eq 'game') {
+        $panelsDir = Join-Path $hostRoot 'gm-console\panels'
+        $javaArgs += "-Dgm.http.panelsDir=$panelsDir"
+    }
+    $javaArgs += @(
         '-cp', $classpath,
         $mainClass,
         $NodeId
@@ -152,13 +164,56 @@ function Start-ClusterProcess([string]$App, [string]$NodeId, [string]$LogDir) {
     return Start-Process -FilePath 'java' -ArgumentList $javaArgs -WorkingDirectory $workDir -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru
 }
 
+function Assert-PortAvailable([int]$Port) {
+    $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+    if ($listeners.Count -eq 0) {
+        return
+    }
+    $owningPids = @($listeners | Select-Object -ExpandProperty OwningProcess -Unique)
+    $details = foreach ($pidVal in $owningPids) {
+        $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $pidVal" -ErrorAction SilentlyContinue
+        if ($proc) {
+            "PID=$pidVal ($($proc.Name): $($proc.CommandLine))"
+        } else {
+            "PID=$pidVal"
+        }
+    }
+    throw "LIVE_ACCEPTANCE_PORT_CONFLICT: 端口 $Port 仍被非受管进程占用 [$($details -join '; ')]，已阻断启动以防命中旧进程代码。请先停止该进程或传入匹配的服务节点 ID。"
+}
+
+function Test-ExpectedPanelVisible([string]$BaseUri, [hashtable]$Headers, [string]$PanelFileName) {
+    $panelsEndpoint = "$BaseUri/gm-console/api/panels"
+    $resp = Invoke-RestMethod -Uri $panelsEndpoint -Method Get -Headers $Headers -TimeoutSec 15
+    if (-not $resp -or -not $resp.ok -or -not $resp.data) {
+        throw "LIVE_ACCEPTANCE_PANEL_API_FAILED: 查询 $panelsEndpoint 失败"
+    }
+    $matched = @($resp.data | Where-Object { $_.file -eq $PanelFileName -and $_.hasMetadata -eq $true })
+    if ($matched.Count -eq 0) {
+        throw "LIVE_ACCEPTANCE_PANEL_NOT_VISIBLE: 真实服已就绪但未扫描到业务测试页 [$PanelFileName]（请确认文件位于 gm-console/panels/ 且顶部包含合法 @gm-panel 元数据）。"
+    }
+    Write-Host ">>> 业务测试页热加载可见性核验通过: $PanelFileName ($($matched[0].title))" -ForegroundColor Green
+}
+
 $spawnedProcesses = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
 $runtimeLogDir = Join-Path $hostRoot (".ai-workspace\.runtime\live-acceptance\run-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 
 try {
+    if ($AutoCompile) {
+        Write-Host ">>> [-AutoCompile] 编译最新服务端代码 (protocol, util, core, game, login)..." -ForegroundColor Cyan
+        Push-Location $hostRoot
+        try {
+            & mvn -B '-DskipTests' -pl protocol,util,core,game,login -am compile
+            if ($LASTEXITCODE -ne 0) {
+                throw "LIVE_ACCEPTANCE_COMPILE_FAILED: mvn compile exited with code $LASTEXITCODE"
+            }
+        } finally {
+            Pop-Location
+        }
+    }
     if ($AutoStartServers -and $ForceRestartServers) {
         Stop-ExistingTestNodes @($GameId, $CrossId, $LoginId)
         Start-Sleep -Seconds 2
+        Assert-PortAvailable -Port $GmConsoleUri.Port
     }
     $suiteSummary = Get-LiveSuiteSummary $targetModuleId
     if (-not $suiteSummary -and $AutoStartServers) {
@@ -238,6 +293,10 @@ try {
 
     Write-Host ">>> 集群拓扑核验通过: $($suiteSummary.clusterTopology | ConvertTo-Json -Compress)" -ForegroundColor Green
 
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedPanelFile)) {
+        Test-ExpectedPanelVisible -BaseUri $baseUri -Headers $requestHeaders -PanelFileName $ExpectedPanelFile.Trim()
+    }
+
     $reqBody = @{
         moduleId          = $targetModuleId
         mode              = $Mode
@@ -247,7 +306,7 @@ try {
     } | ConvertTo-Json -Compress
 
     Write-Host ">>> 触发真实服务器进程内双轨验收: moduleId=$ModuleId ($($suiteSummary.title)), mode=$Mode ..." -ForegroundColor Cyan
-    $runResp = Invoke-RestMethod -Uri $runEndpoint -Method Post -Headers $requestHeaders -ContentType 'application/json; charset=utf-8' -Body $reqBody -TimeoutSec 300
+    $runResp = Invoke-RestMethod -Uri $runEndpoint -Method Post -Headers $requestHeaders -ContentType 'application/json; charset=utf-8' -Body $reqBody -TimeoutSec $RequestTimeoutSeconds
 
     if (-not $runResp -or -not $runResp.ok -or -not $runResp.data) {
         $errMsg = if ($runResp) { ($runResp | ConvertTo-Json -Compress) } else { 'EMPTY_RESPONSE' }

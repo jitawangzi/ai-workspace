@@ -92,9 +92,12 @@ description: 面向 QA 测试人员与开发复现 Bug 共用的“业务功能�
    - 调用 `GmConsole.inspectPlayer([...])` 时确保模块类名真实存在，或准备回退调用，避免单个可选模块名不匹配导致整页空白。
 
 ### Step 4：生成后自检闭环
-1. **JS 语法校验**：用 Node `vm.Script` 对新生成 HTML 中的全部 `<script>` 块做语法解析校验（零语法错误）。
-2. **硬编码深色检查**：确认文件中没有硬编码深色背景（`#0f172a` / `#1e293b` / `#0b1120`）。
-3. **元数据与热重载校验**：确认 `@gm-panel` JSON 合法、文件名符合 `^[a-zA-Z0-9_-]+\.html$`；非生产环境运行 `GameServer` 时，在「🧪 业务测试台」点「♻️ 刷新目录」即可免重启看到新卡片并进入验证。
+1. **统一静态自检脚本（推荐）**：运行封装脚本一次性完成文件名正则、`@gm-panel` JSON 解析、Node `vm.Script` 全部 `<script>` 块语法检查与三主题硬编码色值检查（同时已纳入 SOP 验证 Profile `gm-panel-check`）：
+   ```powershell
+   pwsh -NoProfile -File ./.ai-workspace/scripts/check-gm-panel.ps1 -PanelFile <panel-id>.html
+   ```
+   全盘留证可执行：`Task -Operation Run ... -Profile gm-panel-check`。
+2. **元数据与热重载校验**：非生产环境运行 `GameServer` 时，在「🧪 业务测试台」点「♻️ 刷新目录」即可免重启看到新卡片；若配合 `run-live-module-acceptance.ps1`，也可传入 `-ExpectedPanelFile <panel-id>.html` 由脚本自动核验真服 `/gm-console/api/panels` 已识别该测试页（有浏览器工具/配合 `/browser` 时可进一步点测页面与控制台零报错）。
 
 ---
 
