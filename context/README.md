@@ -29,6 +29,7 @@
 | 静态配表结构、生成类与校验规则 | [config-rules.md](config-rules.md) |
 | 活动、任务、事件、条件、奖励、红点业务模式（含条件系统多态架构） | [business-patterns/README.md](business-patterns/README.md) |
 | 模拟客户端测试、白盒 SDK 与模块双轨验收（CONTRACT + MATRIX_SCAN） | [client-test.md](client-test.md)、[module-acceptance-tester](../skills/module-acceptance-tester/SKILL.md) |
+| T3 完工后 GM 调试、业务测试台与全量双轨验收提示词模板手册 | [gm-acceptance-prompts.md](gm-acceptance-prompts.md) |
 | 验证入口环境前提、副作用与清理边界 | [verification-effects.md](verification-effects.md) |
 | 联调运行实例、制品快照与配置证据 | [runtime-verification.md](runtime-verification.md) |
 | 保存快照、幂等、失败恢复与 S2～S4 专项加固技术档案 | [state-integrity-testing.md](state-integrity-testing.md)、[doc/payment-process-recovery.md](../../doc/payment-process-recovery.md)、[doc/payment-save-hardening-notes.md](../../doc/payment-save-hardening-notes.md) |

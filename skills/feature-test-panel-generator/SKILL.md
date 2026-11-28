@@ -30,7 +30,7 @@ description: 面向 QA 测试人员与开发复现 Bug 共用的“业务功能�
 | 跨多协议模块的复合链路测试页 | `cross_world_boss.html` | `跨服玩法` | `["crossworldboss", "rank"]` |
 | 通用跨玩法辅助页 | `quick-test-panel.html` | `通用工具` | `[]` |
 
-- 后端 [`GmConsolePanelLoader`](../../game/src/main/java/cn/game/games/net/game/gm/web/GmConsolePanelLoader.java) 会实时解析每个 HTML 顶部的 `<!-- @gm-panel { ... } -->` 元数据；
+- 后端 [`GmConsolePanelLoader`](../../../game/src/main/java/cn/game/games/net/game/gm/web/GmConsolePanelLoader.java) 会实时解析每个 HTML 顶部的 `<!-- @gm-panel { ... } -->` 元数据；
 - 「🧪 业务测试台」门户按 `category` 分组展示玩法卡片；
 - 「功能协议工作台」则按 `modules` 实现 **1 协议模块 ↔ N 业务测试页**（或 N:N）反向关联，开发在协议台点进活动/养成模块时可直接看到关联的多个玩法测试页入口。
 
@@ -134,4 +134,4 @@ description: 面向 QA 测试人员与开发复现 Bug 共用的“业务功能�
 ## 四、 黄金标杆参考
 
 生成任何新玩法测试页前，优先参考首个完整标杆实现：
-- **[gm-console/panels/shop.html](../../gm-console/panels/shop.html)**：完整示范了 `@gm-panel` 元数据、三套主题适配、顶部造数/重置/跨天与白盒 KPI 看板、多业务子页签动态读表、RMB 代金券自动补齐、以及 QA/Dev 共用的一键边界复现脚本。
+- **[gm-console/panels/shop.html](../../../gm-console/panels/shop.html)**：完整示范了 `@gm-panel` 元数据、三套主题适配、顶部造数/重置/跨天与白盒 KPI 看板、多业务子页签动态读表、RMB 代金券自动补齐、以及 QA/Dev 共用的一键边界复现脚本。
