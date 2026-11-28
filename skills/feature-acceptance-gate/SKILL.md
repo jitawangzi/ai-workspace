@@ -50,20 +50,23 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T3 
 
 严格遵循 [module-acceptance-tester](../module-acceptance-tester/SKILL.md) 规范，执行双源交叉比对与真服实测：
 1. **双源交叉比对**：以规格 `01`/`06` 为业务意图真源、源码与正式 XML 配表为物理实现真源；若发现代码漏校验或偏离规格，严格标记为 `SPEC_CODE_MISMATCH`，**绝对禁止修改测试预期迁就错误代码**。
-2. **编写、引擎注册并同步回归清单**：
+2. **编写、引擎注册并补齐独立 JUnit 回归**：
    - 在 `game/src/main/java/cn/game/games/net/game/gm/acceptance/suites/` 下创建或更新 `XxxModuleAcceptanceSuite.java`；
    - **必须在 `ModuleAcceptanceEngine` 私有构造器**（`game/src/main/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptanceEngine.java`）中调用 `registerSuite(new XxxModuleAcceptanceSuite())`，确保 `/gm-console` 与真服验收脚本可发现该套件；
    - 轨道一 `CONTRACT`：正向主链路（响应码 + 资源流水净额 + 模块持久化状态）、条件/资源不足拦截、上限拦截、跨周期重置、并发/重复请求幂等；涉及跨服模块必须重写 `getRequiredServerTypes()` 并全程走真实协议/跨服 RPC；
    - 轨道二 `MATRIX_SCAN`：扫描关联正式 XML 配表 100% 全配置行，声明全部多态分支键 `getDeclaredBranches()`（确保零 `UNCOVERED_BRANCH`），做好沙盒玩家复位与跨服测试实体清理；
-   - 在 `ModuleAcceptancePlatformTest` 补充新模块的 JUnit 回归用例（`TC-MAP-xx`），并同步更新 `.ai-workspace/context/test-suites/module-acceptance-platform.json` 与 `.ai-workspace/context/verification-commands.json` 中的 `caseIds`，防止新增方法脱离 SOP 期望列表检查。
-3. **三段式真实执行与留证**：
+   - **新业务模块的 JUnit 回归测试默认独立放在 `server.git` 内**的 `game/src/test/java/cn/game/games/net/game/gm/acceptance/<Feature>ModuleAcceptanceTest.java`（不改动 `.ai-workspace.git` 共享清单，避免多分支并行开发冲突）；仅当修改平台核心标杆套件时，才需同步 `ModuleAcceptancePlatformTest` 与 `.ai-workspace/context/test-suites/module-acceptance-platform.json`。
+3. **三段式真实执行与 SOP 证据链留证**：
    - 运行 `Task -Operation Run ... -Profile compile-tests`；
-   - 运行 `Task -Operation Run ... -Profile module-acceptance-platform`；
-   - 执行真服集群全量扫描（带 `-ExpectedPanelFile` 同时验证真服已热扫描到新测试页，`-AutoCompile` 或先跑 `compile` 确保运行最新字节码，`-ForceRestartServers` 防命中旧测试节点且自动探测 `18080` 端口非受管占用冲突）：
+   - 运行新业务模块独立 JUnit 回归（纳入 `task.json` 证据链），同时可按需加跑平台基线 `module-acceptance-platform`：
      ```powershell
-     pwsh -NoProfile -File ./.ai-workspace/scripts/run-live-module-acceptance.ps1 -ModuleId <0x..> -Mode ALL -AutoStartServers -ForceRestartServers -AutoCompile -ExpectedPanelFile <panel-id>.html
+     pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch module-acceptance-<moduleKey> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-java-tests.ps1','-Project','game','-Test','<Feature>ModuleAcceptanceTest') -TimeoutSeconds 1800
      ```
-     常用扩展参数（按模块需要追加）：`-IncludeLogin`（需登录服节点）、`-StartupTimeoutSeconds <秒>`（默认 `120`）、`-MaxMatrixRows <行>`（默认 `2000`）、`-RequestTimeoutSeconds <秒>`（默认 `300`，大表或慢跨服扫描按需调大，如 `600`）。
+   - 通过 `Task Run` 执行真服集群全量扫描，使 `task.json` 自动记录真服验收结果与日志路径（带 `-ExpectedPanelFile` 校验热扫描可见，`-AutoCompile` 确保最新字节码，`-ForceRestartServers` 防命中旧测试节点且检测 `18080` 端口非受管占用冲突）：
+     ```powershell
+     pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch live-acceptance -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-live-module-acceptance.ps1','-ModuleId','<0x..>','-Mode','ALL','-AutoStartServers','-ForceRestartServers','-AutoCompile','-ExpectedPanelFile','<panel-id>.html') -TimeoutSeconds 900
+     ```
+     （手工临时复测也可直接运行 `run-live-module-acceptance.ps1`；常用扩展参数：`-IncludeLogin`、`-StartupTimeoutSeconds <秒>` 默认 `120`、`-MaxMatrixRows <行>` 默认 `2000`、`-RequestTimeoutSeconds <秒>` 默认 `300`，大表或慢跨服按需调大并同步放宽 `-TimeoutSeconds`。）
 
 ### Stage 3：失败归因三路由与返工闭环（含熔断机制）
 
@@ -82,8 +85,8 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T3 
 在全部以下 **4 项最新证据** 真实采集并核验通过前，**严禁宣布验收通过或调用 `Task Complete`**：
 
 1. **业务测试页门禁**：`gm-console/panels/<panel-id>.html` 已生成/更新，`Task Run -Profile gm-panel-check` PASS（涵盖文件名、`@gm-panel` JSON、Node `vm.Script` JS 语法与三主题检查），且真服 `/gm-console/api/panels` 已识别（`-ExpectedPanelFile <panel-id>.html` 核验通过）；若执行了浏览器冒烟则附页面截图/零 `console.error` 结论。
-2. **引擎注册与平台单测门禁**：`XxxModuleAcceptanceSuite` 已在 `ModuleAcceptanceEngine` 构造器完成 `registerSuite(...)`，`ModuleAcceptancePlatformTest` 与 `.ai-workspace/context/test-suites/module-acceptance-platform.json` 已同步，且最后一次编辑后的 `Task Run -Profile compile-tests` 与 `Task Run -Profile module-acceptance-platform` 均 PASS。
-3. **真服集群全量门禁**：基于最新源码重编译重启后的 `run-live-module-acceptance.ps1` 输出报告 `LIVE_ACCEPTANCE_REPORT` 明确满足（字段对齐 `ModuleAcceptanceReport.toMap()`）：
+2. **引擎注册与单测留证门禁**：`XxxModuleAcceptanceSuite` 已在 `ModuleAcceptanceEngine` 构造器完成 `registerSuite(...)`，独立 `<Feature>ModuleAcceptanceTest`（以及按需平台回归）且最后一次编辑后的 `Task Run -Profile compile-tests`、`Task Run -Batch module-acceptance-<key>` 均 PASS。
+3. **真服集群全量门禁**：基于最新源码重编译重启后的 `Task Run -Batch live-acceptance`（`run-live-module-acceptance.ps1`）输出 `LIVE_ACCEPTANCE_REPORT` 与任务运行日志均通过，且报告满足（字段对齐 `ModuleAcceptanceReport.toMap()`）：
    - `success == true`
    - `failedCases == 0`
    - `statusCounts.provisionFailed == 0`
@@ -111,12 +114,12 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T3 
 - **SOP 任务与档位**：`<Feature>/<TaskId>`（模式 A T3 闭环 / 模式 B T2 独立验收）
 - **交付产物清单**：
   - 业务功能测试台：`gm-console/panels/<panel-id>.html`（含热重载访问入口、真服 `/gm-console/api/panels` 可见状态与可选浏览器冒烟结论）
-  - 模块双轨验收套件：`XxxModuleAcceptanceSuite.java`、`ModuleAcceptanceEngine` 注册记录、`ModuleAcceptancePlatformTest` 与 `module-acceptance-platform.json` 同步项
+  - 模块双轨验收套件：`XxxModuleAcceptanceSuite.java`、`ModuleAcceptanceEngine` 注册记录与独立 `<Feature>ModuleAcceptanceTest.java`
   - 顺带暴露并修复的真实 Bug 清单（若有）：缺陷单路径、涉及文件、根因与回归证明
 - **四项硬证据实测结果**：
   - `gm-panel-check`：`PASS`
-  - `compile-tests` & `module-acceptance-platform`：`PASS`
-  - `run-live-module-acceptance.ps1 -ModuleId <0x..> -Mode ALL`：拓扑、`success=true`、`failedCases=0`、`statusCounts={provisionFailed:0, fixtureDefect:0, sutFailure:0, assertionFailed:0}`、`clusterTopology.liveServerRuntime=true`、配表扫描行数与分支覆盖率
+  - `compile-tests` & `module-acceptance-<key>`：`PASS`
+  - `live-acceptance`（`run-live-module-acceptance.ps1 -ModuleId <0x..> -Mode ALL`）：拓扑、`success=true`、`failedCases=0`、`statusCounts={provisionFailed:0, fixtureDefect:0, sutFailure:0, assertionFailed:0}`、`clusterTopology.liveServerRuntime=true`、配表扫描行数与分支覆盖率
 - **返工轮次摘要** & **仓库提交 / `Task Complete` 状态**
 
 > 日常调用的极简短口令与人工 5 步快速抽检方法见仓库 `.ai-workspace/context/gm-acceptance-prompts.md`。

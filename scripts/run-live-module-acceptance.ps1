@@ -184,7 +184,7 @@ function Assert-PortAvailable([int]$Port) {
 function Test-ExpectedPanelVisible([string]$BaseUri, [hashtable]$Headers, [string]$PanelFileName) {
     $panelsEndpoint = "$BaseUri/gm-console/api/panels"
     $resp = Invoke-RestMethod -Uri $panelsEndpoint -Method Get -Headers $Headers -TimeoutSec 15
-    if (-not $resp -or -not $resp.ok -or -not $resp.data) {
+    if (-not $resp -or -not $resp.ok -or $null -eq $resp.data) {
         throw "LIVE_ACCEPTANCE_PANEL_API_FAILED: 查询 $panelsEndpoint 失败"
     }
     $matched = @($resp.data | Where-Object { $_.file -eq $PanelFileName -and $_.hasMetadata -eq $true })

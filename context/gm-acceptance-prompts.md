@@ -46,14 +46,14 @@
   ```text
   用 T3 开发功能 <FeatureName>（模块 <0x..>，跨服：<是/否>），并在 T3 完成后自动衔接 feature-acceptance-gate 做测试验收闭环（逻辑 T4）：
   1. 我只在需求与设计（01/06）阶段审查拍板；
-  2. 设计批准后全自动完成开发、编译与 T3 内审，然后自动由 feature-acceptance-gate 生成 gm-console/panels/<panel_id>.html 并通过 gm-panel-check、在 ModuleAcceptanceEngine 注册双轨套件并跑通 module-acceptance-platform 与真服 100% 配表验收（有浏览器能力时顺带点测业务测试页）；
+  2. 设计批准后全自动完成开发、编译与 T3 内审，然后自动由 feature-acceptance-gate 生成 gm-console/panels/<panel_id>.html 并通过 gm-panel-check、在 ModuleAcceptanceEngine 注册双轨套件并跑通独立 <FeatureName>ModuleAcceptanceTest 与 Task Run -Batch live-acceptance 真服 100% 配表验收（有浏览器能力时顺带点测业务测试页）；
   3. 遇到夹具或测试页问题由验收角色自修重跑，遇到源码逻辑 Bug 由开发修复并重新编译内审后重进验收，严禁弱化断言；只有遇到正式配表错、需求歧义或环境中间件缺失时才停机找我；
   4. 全部 4 项硬证据全绿后再 Task Complete 交付。
   ```
 
 - **短口令 E — 已有 T3 代码：直接启动 `feature-acceptance-gate` 验收返工闭环**：
   ```text
-  功能 <FeatureName>（模块 <0x..>，跨服：<是/否>）已开发完。请按 T2 调用 feature-acceptance-gate 执行验收闭环：生成 gm-console/panels/<panel_id>.html（过 gm-panel-check）+ 注册 ModuleAcceptanceEngine 并跑通双轨契约与 100% 正式配表真服验收（有浏览器能力时顺带点测）；测试/夹具问题你直接自修，代码 Bug 自动路由回修复并重编重验，直到 4 项硬证据全绿后交付报告。
+  功能 <FeatureName>（模块 <0x..>，跨服：<是/否>）已开发完。请按 T2 调用 feature-acceptance-gate 执行验收闭环：生成 gm-console/panels/<panel_id>.html（过 gm-panel-check）+ 注册 ModuleAcceptanceEngine 并跑通独立 JUnit 回归与 Task Run -Batch live-acceptance 真服 100% 配表验收（有浏览器能力时顺带点测）；测试/夹具问题你直接自修，代码 Bug 自动路由回修复并重编重验，直到 4 项硬证据全绿后交付报告。
   ```
 
 ---
@@ -88,8 +88,8 @@
 1. 必须执行“规格文档 + 源码 + 正式 XML 配表”双源交叉比对：如果发现代码漏校验或违背规格，严格按 SPEC_CODE_MISMATCH 暴露失败，严禁为了凑 100% 绿灯删改断言迁就 Bug。
 2. 轨道一（CONTRACT）：覆盖正向主链路（响应码 + 资源流水净额 + 模块状态）、资源/条件不足拦截、上限拦截、跨周期重置、重复提交幂等；如涉及跨服（<是/否>），必须重写 getRequiredServerTypes() 并 100% 走正式协议或跨服 RPC 代理，严禁直读 Cross 本地单例。
 3. 轨道二（MATRIX_SCAN）：扫描关联配表的 100% 正式配置行，声明全部分支键 getDeclaredBranches()，确保无 UNCOVERED_BRANCH，并做好每行沙盒复位与跨服测试实体清理。
-4. 在 ModuleAcceptanceEngine 构造器注册套件，补齐 ModuleAcceptancePlatformTest 回归用例并同步 .ai-workspace/context/test-suites/module-acceptance-platform.json，跑通 compile-tests 与 module-acceptance-platform。
-5. 使用 ./.ai-workspace/scripts/run-live-module-acceptance.ps1 -ModuleId <0x..> -Mode ALL -AutoStartServers -ForceRestartServers -AutoCompile 在真实服务器集群上执行一次全量验收，汇报：集群拓扑、规格漂移清单、契约结果、全表扫描行数/分支覆盖率，以及发现的真实代码或配表缺陷。
+4. 在 ModuleAcceptanceEngine 构造器注册套件，在 server.git 内新建独立 <FeatureName>ModuleAcceptanceTest.java 回归用例（不改动 .ai-workspace.git 共享清单），跑通 compile-tests 与 Task Run -Batch module-acceptance-<key>。
+5. 通过 Task Run -Kind test -Batch live-acceptance 调用 ./.ai-workspace/scripts/run-live-module-acceptance.ps1 -ModuleId <0x..> -Mode ALL -AutoStartServers -ForceRestartServers -AutoCompile 执行真服全量验收，汇报：集群拓扑、规格漂移清单、契约结果、全表扫描行数/分支覆盖率，以及发现的真实代码或配表缺陷。
 ```
 
 ### 模板 4：一键串联完整交付版
@@ -105,8 +105,8 @@
 - 生成 gm-console/panels/<panel_id>.html（动态读表 + 造数/重置/白盒看板 + 边界复现脚本 + 三主题适配），完成 check-gm-panel.ps1 / gm-panel-check 静态自检（有浏览器能力时可顺带真服点测）。
 
 【阶段 3：模块级双轨全量验收（module-acceptance-tester）】
-- 编写 XxxModuleAcceptanceSuite 并在 ModuleAcceptanceEngine 注册（CONTRACT 契约 + 100% 正式配表 MATRIX_SCAN），补充 JUnit 回归并同步测试清单；
-- 执行 compile-tests、module-acceptance-platform，并运行 run-live-module-acceptance.ps1 -ModuleId <0x..> -Mode ALL -AutoStartServers -ForceRestartServers -AutoCompile -ExpectedPanelFile <panel_id>.html 完成真实集群全量验收。
+- 编写 XxxModuleAcceptanceSuite 并在 ModuleAcceptanceEngine 注册（CONTRACT 契约 + 100% 正式配表 MATRIX_SCAN），在 server.git 内补充独立 <FeatureName>ModuleAcceptanceTest 回归；
+- 执行 compile-tests、Task Run -Batch module-acceptance-<key>，并通过 Task Run -Kind test -Batch live-acceptance 运行 run-live-module-acceptance.ps1 -ModuleId <0x..> -Mode ALL -AutoStartServers -ForceRestartServers -AutoCompile -ExpectedPanelFile <panel_id>.html 完成真实集群全量验收。
 
 【最终交付汇总】
 请汇总：新增/修改文件清单、业务测试页访问路径、JUnit 与真服集群全量验收数据（总用例/配表扫描行数/分支覆盖率）、以及暴露出的 SPEC_CODE_MISMATCH / 配表缺陷清单。

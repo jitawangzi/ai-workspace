@@ -121,9 +121,18 @@ foreach ($file in $targetFiles) {
         }
     }
 
-    # Node vm.Script 校验所有内联 <script> 块语法
-    $nodeOut = & node -e $nodeCheckScript $file.FullName 2>&1
-    if ($LASTEXITCODE -ne 0) {
+    # Node vm.Script 校验所有内联 <script> 块语法（临时放宽 ErrorActionPreference，避免 2>&1 在首个报错即中断后续面板汇总）
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $nodeOut = $null
+    $nodeExit = 0
+    try {
+        $nodeOut = & node -e $nodeCheckScript $file.FullName 2>&1
+        $nodeExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    if ($nodeExit -ne 0) {
         $errText = ($nodeOut | Out-String).Trim()
         $failures.Add("${name}: JS 语法校验失败: $errText")
     }
