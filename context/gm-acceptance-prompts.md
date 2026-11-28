@@ -1,8 +1,8 @@
 <!-- context-meta owner:jitawangzi reviewedAt:2026-11-28 expiresAt:2027-05 -->
 # T3 完工后 GM 调试、业务测试台与全量双轨验收提示词手册
 
-> **适用时机**：功能按 **T3** 完整流程开发完成后（或存量模块补充验收时），用于按需补充自动化用例/专属 GM、生成 QA/Dev 共用业务测试页，以及编写与执行进程内契约 + 100% 正式配表扫描 + 真实集群双轨验收。
-> 配套底层细节详见 [client-test.md](client-test.md)、[project-tooling.md](project-tooling.md)、[feature-test-panel-generator](../skills/feature-test-panel-generator/SKILL.md) 与 [module-acceptance-tester](../skills/module-acceptance-tester/SKILL.md)。
+> **适用时机**：既可用于 **T3 从零开发时的「开发 + 内审 + 全量验收返工闭环（逻辑 T4）」**，也可在功能开发完成后按需单独补充业务测试台与双轨真服全量验收。
+> 配套上层编排技能与底层细节详见 [feature-acceptance-gate](../skills/feature-acceptance-gate/SKILL.md)、[client-test.md](client-test.md)、[project-tooling.md](project-tooling.md)、[feature-test-panel-generator](../skills/feature-test-panel-generator/SKILL.md) 与 [module-acceptance-tester](../skills/module-acceptance-tester/SKILL.md)。
 
 ---
 
@@ -12,12 +12,14 @@
 |---|---|---|---|
 | **1. 协议控制台（开发调协议）** | GM Web 控制台「功能协议工作台」（`http://127.0.0.1:18080/gm-console`） | `.proto` 带 `//@MessageModule` + 跑过 `protocol.bat` + 注册 `Handler` 即**自动收录**，无需手写页面 | 仅核查新协议/错误码是否已注册 |
 | **2. 自动化测试用例（JUnit + 模拟客户端）** | `game/src/test/.../*Test.java`（Path A）<br>`simulationclient/.../*Test.java`（Path B） | **T3 内置产出自测**（`quality-assurance` PLAN/VERIFY + 覆盖门禁） | 需补深度冷重载、五步状态矩阵或模拟客户端跨模块链路时 |
-| **3. 业务功能测试台（QA 点测 + Dev 复现 Bug）** | `gm-console/panels/<panel-id>.html`（免重启热重载网页） | 否（按「1 玩法 = 1 独立页」生成，参考 `gm-console/panels/shop.html`） | 需要给 QA 交付可视点测/造数页，或沉淀一键 Bug 复现脚本时 |
-| **4. 全量双轨验收（契约 + 100% 正式配表）** | `game/.../gm/acceptance/suites/XxxModuleAcceptanceSuite.java` | 否（覆盖全量多态策略分支 + 正式 XML 全配置行 + 真服跨服 RPC） | 要排除「第 N 行配表填错崩溃 / 兄弟策略分支漏测」时 |
+| **3. 业务功能测试台（QA 点测 + Dev 复现 Bug）** | `gm-console/panels/<panel-id>.html`（免重启热重载网页） | 否（可单独调用 `feature-test-panel-generator`，或由 `feature-acceptance-gate` 自动编排） | 需要给 QA 交付可视点测/造数页，或沉淀一键 Bug 复现脚本时 |
+| **4. 全量双轨验收（契约 + 100% 正式配表）** | `game/.../gm/acceptance/suites/XxxModuleAcceptanceSuite.java` | 否（可单独调用 `module-acceptance-tester`，或由 `feature-acceptance-gate` 自动编排） | 要排除「第 N 行配表填错崩溃 / 兄弟策略分支漏测」时 |
+| **★ 上层闭环编排：测试/验收闭环官** | [feature-acceptance-gate](../skills/feature-acceptance-gate/SKILL.md) | 人工指定**「T3 + 验收闭环（逻辑 T4）」**时随 T3 末段自动接入，也支持对已有代码独立调用 | 希望设计批准后无人值守自动完成 **3 + 4 + Bug 打回修复 + 夹具自修 + 重测放行** 时 |
 
 > **通用 GM 与档位提示**：
 > - 调等级/VIP/货币/道具/跳关/全解锁/跨天/虚拟时钟/固定随机/快照回滚/白盒透视 `gm.inspect`/模块重置 `gm.resetModule`/活动调度 `activity.*` **均已内置**，无需重造；只有通用 GM 覆盖不到的玩法专属快捷操作才需补 `@GmAction`（只读查询必须标 `readOnly = true`）。
-> - T3 主功能收尾后的测试页生成、双轨验收套件编写与补用例属于独立收尾工作，**默认使用 T2 档位执行即可**，无需再走 T3 设计审批。
+> - 单独调用步骤 3、步骤 4 或对已有模块执行 `feature-acceptance-gate` 属于后置验收收尾，**默认使用 T2 档位执行即可**；当且仅当人工明确指定从头走 **T3 + 全量验收闭环** 时，才在同一个 T3 任务末尾接入 `feature-acceptance-gate`。
+> - `feature-test-panel-generator` 与 `module-acceptance-tester` 均完全保留独立手动调用入口，互不绑死。
 
 ---
 
@@ -38,6 +40,20 @@
 - **短口令 C — T3 完工后一键做完 3 + 4 全套验收**：
   ```text
   功能 <FeatureName>（模块 <0x..>，跨服：<是/否>）T3 已开发完。请按 T2 先用 feature-test-panel-generator 生成业务测试页，再用 module-acceptance-tester 编写双轨验收套件并跑通 JUnit + 真服全量验收；发现代码或配表 Bug 如实暴露不弱化断言，最后汇总报告。
+  ```
+
+- **短口令 D — 从零开发：T3 + 全量验收闭环 / 逻辑 T4（人工只把关设计，后续全自动跑完）** *(长程任务建议配合 `/goal` 命令防早停)*：
+  ```text
+  用 T3 开发功能 <FeatureName>（模块 <0x..>，跨服：<是/否>），并在 T3 完成后自动衔接 feature-acceptance-gate 做测试验收闭环（逻辑 T4）：
+  1. 我只在需求与设计（01/06）阶段审查拍板；
+  2. 设计批准后全自动完成开发、编译与 T3 内审，然后自动由 feature-acceptance-gate 生成业务测试页、编写双轨套件并跑通真服 100% 配表验收；
+  3. 遇到夹具或测试页问题由验收角色自修重跑，遇到源码逻辑 Bug 由开发修复并重新编译内审后重进验收，严禁弱化断言；只有遇到正式配表错、需求歧义或环境中间件缺失时才停机找我；
+  4. 全部 4 项硬证据全绿后再 Task Complete 交付。
+  ```
+
+- **短口令 E — 已有 T3 代码：直接启动 `feature-acceptance-gate` 验收返工闭环**：
+  ```text
+  功能 <FeatureName>（模块 <0x..>，跨服：<是/否>）已开发完。请按 T2 调用 feature-acceptance-gate 执行验收闭环：生成业务测试页 + 双轨契约与 100% 正式配表真服验收；测试/夹具问题你直接自修，代码 Bug 自动路由回修复并重编重验，直到 4 项硬证据全绿后交付报告。
   ```
 
 ---
