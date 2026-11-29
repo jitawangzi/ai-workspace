@@ -6,6 +6,14 @@
     "\\bselectByPlayerId\\s*\\(",
     "\\bflushAndColdReload\\s*\\("
   ],
+  "tierGates": {
+    "T4": {
+      "requiredBatches": [
+        "gm-panel-check",
+        "live-acceptance"
+      ]
+    }
+  },
   "commands": {
     "compile": {
       "kind": "compile",

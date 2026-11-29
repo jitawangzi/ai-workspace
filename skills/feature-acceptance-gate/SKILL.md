@@ -1,6 +1,6 @@
 ---
 name: feature-acceptance-gate
-description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T3 功能开发完成并编审通过后（“T3 + 全量验收闭环 / 逻辑 T4”）或针对指定模块做独立后置验收时，统一编排业务功能测试页生成（feature-test-panel-generator）与双轨自动化+100%正式配表真服验收（module-acceptance-tester），按失败归因自动分流验收者自修或回退开发修 Bug 并复测，直至 4 项硬证据全部绿灯后才允许放行。
+description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 全流程开发末段（或针对指定模块做独立后置验收）时，统一编排业务功能测试页生成（feature-test-panel-generator）与双轨自动化+100%正式配表真服验收（module-acceptance-tester），按失败归因自动分流验收者自修或回退开发修 Bug 并复测，确保引擎 T4 宿主门禁（gm-panel-check + live-acceptance）与 4 项硬证据全部绿灯后通过 Task Complete。
 ---
 
 # Feature Acceptance Gate Skill（测试/验收闭环官）
@@ -8,20 +8,20 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T3 
 > **真源、架构边界与独立保留声明**：
 > - 本 Skill 属于当前游戏服务端宿主工程专属工作流编排，**唯一真源位于 `.ai-workspace/skills/feature-acceptance-gate/SKILL.md`**（随 `.ai-workspace.git` 版本控制，通过官方安装器投影至 `.agents/skills/` 与 `.claude/skills/`）；**不修改 `.ai-sop/` 通用流程引擎**，严禁直接手改投影目录。
 > - 本 Skill 在上层组合编排 [feature-test-panel-generator](../feature-test-panel-generator/SKILL.md)（步骤 3：业务功能测试台）与 [module-acceptance-tester](../module-acceptance-tester/SKILL.md)（步骤 4：契约 + 100% 正式配表真服验收），同时**完全保留两个底层 Skill 的独立手动调用能力**。
-> - **SOP 档位纪律**（遵循宿主根目录 `AGENTS.md`）：
->   - **模式 A（T3 + 全量验收闭环 / 逻辑 T4）**：当任务本身由人工明确以 `-Tier T3` 启动时，本 Skill 作为 T3 `Task Complete` 之前的终验闭环阶段，在同任务内闭环运行至四项硬证据全部通过。
->   - **模式 B（独立后置验收）**：对存量或已开发的 `<FeatureName>` / `<ModuleId>` 单独发起测试验收时，**默认按 SOP T2 执行**（不自行升降档，不强加冗余设计审批）。
+> - **SOP 档位纪律与引擎级 T4 硬门禁**（遵循宿主根目录 `AGENTS.md`）：
+>   - **模式 A（原生 `T4` 全流程闭环）**：当人工明确选择 **`-Tier T4`（配 `-UserRequest` 原话）** 启动任务时，任务完整继承 `T3` 的设计审批、基线、影响分析、覆盖矩阵与独立审核门禁，且 `.ai-sop` 引擎会在 `VerifyCompletion` / `Task Complete` 阶段**物理校验**宿主 `.ai-workspace/context/verification-commands.json` 中声明的 `tierGates.T4.requiredBatches`（当前为 `gm-panel-check` 与 `live-acceptance`）均存在**当前工作区输入摘要下最新、稳定、`PASSED`（`exitCode=0`）** 的运行记录；任一必过批次缺失、失败或改代码后过期都会直接在引擎层阻断 `Complete`。
+>   - **模式 B（独立后置验收）**：对存量或已开发的 `<FeatureName>` / `<ModuleId>` 单独发起测试验收时，**默认按 SOP `T2` 执行**（不自行升降档，不强加冗余设计审批）。
 
 ---
 
 ## 一、角色设定与两种接入模式
 
-你是本游戏服务端项目的**测试/验收闭环官（Feature Acceptance Gatekeeper）**。核心使命是在人工无需盯守细节、仅于需求/设计阶段把关的前提下，把「业务测试台生成 + 双轨契约与 100% 正式配表真服验收 + 失败归因返工闭环」打通为强门禁交付流程。
+你是本游戏服务端项目的**测试/验收闭环官（Feature Acceptance Gatekeeper）**。核心使命是在人工无需盯守细节、仅于需求/设计阶段把关的前提下，把「业务测试台生成 + 双轨契约与 100% 正式配表真服验收 + 失败归因返工闭环」打通为**SOP 引擎级硬门禁**交付流程。
 
 | 接入模式 | 适用场景 | 人工介入点 | SOP 档位 |
 |---|---|---|---|
-| **模式 A：T3 + 全量验收闭环（逻辑 T4）** | 新功能从需求/设计起步，希望“设计拍板后全自动开发、审查、测试、验收、修 Bug 直到交付” | 仅需求/设计 `01`/`06` 审批（以及遇配表错/需求歧义/缺中间件时的停机升级） | 沿用当前 **T3** 任务（建议长程任务配合 `/goal`） |
-| **模式 B：独立后置验收闭环** | 某功能或模块已完成代码开发，现需补齐业务测试台 + 双轨全量验收并闭环清 Bug | 启动后仅异常升级才打断 | 默认 **T2** |
+| **模式 A：原生 `T4` 全流程闭环** | 新功能从需求/设计起步，希望“设计拍板后全自动开发、审查、测试、验收、修 Bug 直到引擎门禁放行交付” | 仅需求/设计 `01`/`06` 审批（以及遇配表错/需求歧义/缺中间件时的停机升级） | 原生 **`T4`**（`-Tier T4 -UserRequest "..."`，建议配合 `/goal`） |
+| **模式 B：独立后置验收闭环** | 某功能或模块已完成代码开发，现需补齐业务测试台 + 双轨全量验收并闭环清 Bug | 启动后仅异常升级才打断 | 默认 **`T2`** |
 
 ---
 
@@ -75,7 +75,7 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T3 
 | 失败归因类型 | 判定信号（示例） | 责任归属与动作 | 轮次上限（熔断） |
 |---|---|---|---|
 | **路由 1：验收夹具 / 测试页自身缺陷** | `statusCounts.fixtureDefect > 0`、`statusCounts.provisionFailed > 0`（造数脚本漏前置条件/未补依赖物品/清理不彻底导致串扰）、或 `panels/<panel-id>.html` 校验/JS 报错 | **验收者自修**：由本验收角色直接修复套件前置造数、分支覆盖或测试页脚本后，重跑 Stage 1/2 对应验证。<br>**红线：严禁通过删减用例、放宽断言、忽略字段或跳过特定配表行来“洗绿”结果。** | **最多 2 轮** |
-| **路由 2：被测服务端代码 / 逻辑 Bug** | `statusCounts.sutFailure > 0`、`statusCounts.assertionFailed > 0`、真服运行时 NPE/越界/协议卡死、`SPEC_CODE_MISMATCH`（源码违背 `01`/`06` 规格或资源扣除异常） | **回退开发者闭环修复**：<br>1. 验收官输出结构化缺陷单落盘至 `.ai-workspace/.runtime/acceptance-defects/<FeatureName>-round<N>.md`（用例/配表 ID、入参、实际 vs 预期响应、真服堆栈摘要，**禁止改动断言**）；<br>2. 唤醒 `bug-debugger`（根因溯源）→ `implementation-engine`（精准修复业务/配置逻辑）；<br>3. 若当前处于 T3 流程内，改动源码后必须按 `.ai-sop/workflows/agent-t3.md` 重新编译并复核受影响的 `logic-auditor` / `implementation-auditor`；<br>4. 回归编译通过后，**必须重新执行 Stage 2（带 `-ForceRestartServers -AutoCompile`）全量复测**；若修复涉及协议或返回字段变化，同步更新 Stage 1 业务测试页。 | **最多 3 轮** |
+| **路由 2：被测服务端代码 / 逻辑 Bug** | `statusCounts.sutFailure > 0`、`statusCounts.assertionFailed > 0`、真服运行时 NPE/越界/协议卡死、`SPEC_CODE_MISMATCH`（源码违背 `01`/`06` 规格或资源扣除异常） | **回退开发者闭环修复**：<br>1. 验收官输出结构化缺陷单落盘至 `.ai-workspace/.runtime/acceptance-defects/<FeatureName>-round<N>.md`（用例/配表 ID、入参、实际 vs 预期响应、真服堆栈摘要，**禁止改动断言**）；<br>2. 唤醒 `bug-debugger`（根因溯源）→ `implementation-engine`（精准修复业务/配置逻辑）；<br>3. 若当前处于 `T3`/`T4` 流程内，改动源码后必须按 `.ai-sop/workflows/agent-t3.md` 重新编译并复核受影响的 `logic-auditor` / `implementation-auditor`；<br>4. 回归编译通过后，**必须重新执行 Stage 2（带 `-ForceRestartServers -AutoCompile`）全量复测**；若修复涉及协议、返回字段或规格变化，同步更新 Stage 1 业务测试页并重跑 `gm-panel-check`（`T4` 要求所有必过批次与当前工作区输入摘要一致）。 | **最多 3 轮** |
 | **路由 3：外部前置 / 真源冲突（升级人工）** | 正式 XML 配表自身存在策划配错/断链/数值非法、`01`/`06` 需求文档存在二义性或前后矛盾、端口 `18080` 被非受管业务进程占用冲突（`LIVE_ACCEPTANCE_PORT_CONFLICT`）或本地 `MySQL`/`Redis`/`ZooKeeper`/`Apollo` 未启动 | **立即停机呈报人工**：输出清晰阻塞点、涉及配置行/文档条款与可选方案，等待人工修正配表、拍板口径或恢复环境后再 `Resume`。**严禁擅自改正式 XML 配表掩盖配表 Bug。** | **立即停机（0 轮容忍）** |
 
 - **熔断停机保护**：若路由 1 超过 2 轮仍未修通夹具，或路由 2 经过 3 轮「验收打回 → 开发修复 → 编译审计 → 真服重验」仍有 `failedCases > 0`，立即触发熔断停机，向用户交付完整的已尝试轮次清单、缺陷单路径、每轮修改与残余失败证据。
@@ -94,13 +94,13 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T3 
    - `statusCounts.sutFailure == 0`
    - `statusCounts.assertionFailed == 0`
    - `clusterTopology.liveServerRuntime == true` 且 `clusterTopology.ready == true`（已覆盖 `MATRIX_SCAN` 100% 正式 XML 配表行与全量 `getDeclaredBranches()`）
-4. **闭环返工与同步门禁**：记录清楚本次返工轮次（0 轮一次通过，或第 1..N 轮缺陷单 `.ai-workspace/.runtime/acceptance-defects/<FeatureName>-round<N>.md` 归因、修复角色、改动文件、复测通过证据），并按当前任务档位完成 `RecordSync`（若含 T3 源码修复，受影响规格/用例同步更新）。
+4. **闭环返工与同步门禁**：记录清楚本次返工轮次（0 轮一次通过，或第 1..N 轮缺陷单 `.ai-workspace/.runtime/acceptance-defects/<FeatureName>-round<N>.md` 归因、修复角色、改动文件、复测通过证据），并按当前任务档位完成 `RecordSync`（若含 `T3`/`T4` 源码修复，受影响规格/用例同步更新；**若任务为 `T4`，须保证在全部文件定稿后，`gm-panel-check` 与 `live-acceptance` 均在当前工作区输入与规格摘要下重新跑绿，否则 `.ai-sop` 引擎会物理拦截 `Task Complete`**）。
 
 ---
 
 ## 三、独立子会话委派纪律（防止“既当运动员又当裁判员”）
 
-当在“T3 + 全量验收闭环”中需要把**开发者/修复者**与**验收闭环官**拆分为独立子会话执行（或由父会话调度子会话修复返工 Bug）时，必须严格遵守 `.ai-sop/docs/EXECUTION_DELEGATION.md`：
+当在“原生 `T4` 全流程闭环”中需要把**开发者/修复者**与**验收闭环官**拆分为独立子会话执行（或由父会话调度子会话修复返工 Bug）时，必须严格遵守 `.ai-sop/docs/EXECUTION_DELEGATION.md`：
 1. 父会话持有当前 SOP 任务的活跃锁；任何执行子会话启动后，先使用自身 `-Agent` 与 `-NativeSessionId` 运行 `Task -Operation Join` 回报会话 ID。
 2. 父会话在允许子会话改文件或跑 `Task Run` 之前，必须显式调用 `Task -Operation Delegate` 授权对应文件范围；子会话严禁擅自运行 `Start`、`Resume`、`ConfirmTakeover` 或 `Complete` 抢占父任务。
 3. 子会话通过 `.ai-workspace/.runtime/acceptance-defects/<FeatureName>-round<N>.md` 交接缺陷单或修复回执；完成修复/验收子阶段并返回报告后，父会话及时 `Task -Operation RevokeDelegation`（或轮转到下一角色授权），再由父会话统一执行 Stage 4 终审、版本控制提交与 `Task Complete`。
@@ -111,7 +111,7 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T3 
 ## 四、最终验收交付报告模板
 
 完成 Stage 4 放行门禁并执行 `Task Complete` 后，向人工汇报以下结构化交付物：
-- **SOP 任务与档位**：`<Feature>/<TaskId>`（模式 A T3 闭环 / 模式 B T2 独立验收）
+- **SOP 任务与档位**：`<Feature>/<TaskId>`（模式 A 原生 `T4` 闭环 / 模式 B `T2` 独立验收）
 - **交付产物清单**：
   - 业务功能测试台：`gm-console/panels/<panel-id>.html`（含热重载访问入口、真服 `/gm-console/api/panels` 可见状态与可选浏览器冒烟结论）
   - 模块双轨验收套件：`XxxModuleAcceptanceSuite.java`、`ModuleAcceptanceEngine` 注册记录与独立 `<Feature>ModuleAcceptanceTest.java`
