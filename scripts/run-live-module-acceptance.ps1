@@ -1,13 +1,13 @@
 ﻿#requires -Version 7.0
 <#
 .SYNOPSIS
-    在真实服务器集群环境 (GameServer + CrossServer + LoginServer) 中运行模块双轨自动化验收套件。
-    支持连接已运行的本地 GameServer/CrossServer，或加 -AutoStartServers 自动拉起所需服务节点（加 -AutoCompile 可先执行 Maven 编译），验收完成后仅停止本脚本新拉起的进程。
+    在真实服务器集群环境 (GameServer + CrossServer + LoginServer) 中运行一个或多个模块的双轨自动化验收套件。
+    支持连接已运行的本地 GameServer/CrossServer，或加 -AutoStartServers 自动拉起所需服务节点（加 -AutoCompile 可先执行 Maven 编译），验收完成后仅停止本脚本新拉起的进程并清理过期运行日志目录。
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [string]$ModuleId,
+    [string[]]$ModuleId,
 
     [ValidateSet('CONTRACT', 'MATRIX_SCAN', 'ALL')]
     [string]$Mode = 'ALL',
@@ -34,6 +34,10 @@ param(
 
     [string]$ExpectedPanelFile = '',
 
+    [switch]$AllowPartial,
+
+    [switch]$AllowWarnings,
+
     [string]$GameId = 'game_test',
 
     [string]$CrossId = 'cross_test',
@@ -57,7 +61,36 @@ function Resolve-ModuleIdInt([string]$Raw) {
     return [int]$trimmed
 }
 
-$targetModuleId = Resolve-ModuleIdInt $ModuleId
+function Resolve-TargetModules([string[]]$RawModules) {
+    $seen = [System.Collections.Generic.HashSet[int]]::new()
+    $list = [System.Collections.Generic.List[hashtable]]::new()
+    foreach ($entry in $RawModules) {
+        if ([string]::IsNullOrWhiteSpace($entry)) { continue }
+        foreach ($token in ($entry -split ',')) {
+            $trimmed = $token.Trim()
+            if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
+            $idInt = Resolve-ModuleIdInt $trimmed
+            if ($seen.Add($idInt)) {
+                $list.Add(@{ Raw = $trimmed; Int = $idInt })
+            }
+        }
+    }
+    if ($list.Count -eq 0) {
+        throw 'LIVE_ACCEPTANCE_MODULE_ID_EMPTY: 请至少传入一个有效的 -ModuleId（如 0x15 或 0x15,0x16）'
+    }
+    return $list
+}
+
+if (-not $AllowPartial) {
+    if ($Mode -ne 'ALL') {
+        throw "LIVE_ACCEPTANCE_PARTIAL_FORBIDDEN: 默认严格模式要求 -Mode ALL（当前为 $Mode），禁止半套跑绿 live-acceptance；如仅为临时排查单轨，请显式传入 -AllowPartial。"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($CaseId)) {
+        throw "LIVE_ACCEPTANCE_PARTIAL_FORBIDDEN: 默认严格模式禁止传入非空 -CaseId（'$CaseId'），防止单条用例跑绿全量门禁；如仅为临时重试单条，请显式传入 -AllowPartial。"
+    }
+}
+
+$targetModules = Resolve-TargetModules $ModuleId
 $baseUri = $GmConsoleUri.AbsoluteUri.TrimEnd('/')
 $suitesEndpoint = "$baseUri/gm-console/api/workbench/acceptance/suites"
 $runEndpoint = "$baseUri/gm-console/api/workbench/acceptance/run"
@@ -77,21 +110,46 @@ if ($effectiveToken) {
     $requestHeaders['X-GM-Token'] = $effectiveToken
 }
 
-function Get-LiveSuiteSummary([int]$ModId) {
+function Get-LiveSuitesState {
     try {
         $resp = Invoke-RestMethod -Uri $suitesEndpoint -Method Get -Headers $requestHeaders -TimeoutSec 10
-        if (-not $resp -or -not $resp.ok -or -not $resp.data -or -not $resp.data.suites) {
-            return $null
+        if (-not $resp -or -not $resp.ok -or -not $resp.data -or $null -eq $resp.data.suites) {
+            return @{ Reachable = $false; Suites = @() }
         }
-        foreach ($s in $resp.data.suites) {
-            if ([int]$s.moduleId -eq $ModId) {
-                return $s
+        return @{ Reachable = $true; Suites = @($resp.data.suites) }
+    } catch {
+        return @{ Reachable = $false; Suites = @() }
+    }
+}
+
+function Resolve-TargetSuiteMap([object[]]$Suites, [System.Collections.Generic.List[hashtable]]$Targets) {
+    $map = @{}
+    $missing = [System.Collections.Generic.List[string]]::new()
+    foreach ($t in $Targets) {
+        $found = $null
+        foreach ($s in $Suites) {
+            if ([int]$s.moduleId -eq $t.Int) {
+                $found = $s
+                break
             }
         }
-        return $null
-    } catch {
-        return $null
+        if ($found) {
+            $map[$t.Int] = $found
+        } else {
+            $missing.Add($t.Raw)
+        }
     }
+    return @{ Map = $map; Missing = $missing }
+}
+
+function Get-AggregatedMissingServerTypes([hashtable]$SuiteMap) {
+    $set = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($s in $SuiteMap.Values) {
+        foreach ($mt in @($s.clusterTopology.missingServerTypes | Where-Object { $_ })) {
+            [void]$set.Add([string]$mt)
+        }
+    }
+    return @($set)
 }
 
 function Stop-ExistingTestNodes([string[]]$NodeIds) {
@@ -194,8 +252,25 @@ function Test-ExpectedPanelVisible([string]$BaseUri, [hashtable]$Headers, [strin
     Write-Host ">>> 业务测试页热加载可见性核验通过: $PanelFileName ($($matched[0].title))" -ForegroundColor Green
 }
 
+function Remove-OldRuntimeDirs([string]$RuntimeRoot, [string]$KeepPath, [int]$KeepCount = 5) {
+    if (-not (Test-Path -LiteralPath $RuntimeRoot -PathType Container)) { return }
+    try {
+        $dirs = @(Get-ChildItem -LiteralPath $RuntimeRoot -Filter 'run-*' -Directory | Sort-Object CreationTimeUtc -Descending)
+        $kept = 0
+        foreach ($d in $dirs) {
+            if ($d.FullName -eq $KeepPath -or $kept -lt $KeepCount) {
+                $kept++
+                continue
+            }
+            Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    } catch {}
+}
+
 $spawnedProcesses = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
-$runtimeLogDir = Join-Path $hostRoot (".ai-workspace\.runtime\live-acceptance\run-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$pGame = $null
+$runtimeRoot = Join-Path $hostRoot '.ai-workspace\.runtime\live-acceptance'
+$runtimeLogDir = Join-Path $runtimeRoot ("run-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 
 try {
     if ($AutoCompile) {
@@ -215,8 +290,18 @@ try {
         Start-Sleep -Seconds 2
         Assert-PortAvailable -Port $GmConsoleUri.Port
     }
-    $suiteSummary = Get-LiveSuiteSummary $targetModuleId
-    if (-not $suiteSummary -and $AutoStartServers) {
+
+    $suitesState = Get-LiveSuitesState
+    if ($suitesState.Reachable) {
+        if ($AutoCompile -and $AutoStartServers -and -not $ForceRestartServers) {
+            throw "LIVE_ACCEPTANCE_STALE_SERVER_RUNNING: 指定了 -AutoCompile 且本机 $($GmConsoleUri.Authority) 已有服务运行，但未传 -ForceRestartServers；已阻断执行以防连到旧字节码进程。"
+        }
+        $resolved = Resolve-TargetSuiteMap $suitesState.Suites $targetModules
+        if ($resolved.Missing.Count -gt 0) {
+            throw "LIVE_ACCEPTANCE_SUITE_NOT_REGISTERED: GameServer 已在线 ($suitesEndpoint)，但以下模块未在 ModuleAcceptanceEngine 注册: [$($resolved.Missing -join ', ')]"
+        }
+        $suiteMap = $resolved.Map
+    } elseif ($AutoStartServers) {
         [IO.Directory]::CreateDirectory($runtimeLogDir) | Out-Null
         $pGame = Start-ClusterProcess -App 'game' -NodeId $GameId -LogDir $runtimeLogDir
         $spawnedProcesses.Add($pGame)
@@ -225,24 +310,31 @@ try {
             $spawnedProcesses.Add($pLogin)
         }
 
+        $suiteMap = $null
         $deadline = [DateTimeOffset]::UtcNow.AddSeconds($StartupTimeoutSeconds)
         while ([DateTimeOffset]::UtcNow -lt $deadline) {
             if ($pGame.HasExited) {
                 throw "LIVE_ACCEPTANCE_GAME_EARLY_EXIT: GameServer 进程异常退出 (exitCode=$($pGame.ExitCode))，请检查 $runtimeLogDir\game.stderr.log"
             }
-            $suiteSummary = Get-LiveSuiteSummary $targetModuleId
-            if ($suiteSummary) {
+            $suitesState = Get-LiveSuitesState
+            if ($suitesState.Reachable) {
+                $resolved = Resolve-TargetSuiteMap $suitesState.Suites $targetModules
+                if ($resolved.Missing.Count -gt 0) {
+                    throw "LIVE_ACCEPTANCE_SUITE_NOT_REGISTERED: GameServer 启动就绪，但以下模块未在 ModuleAcceptanceEngine 注册: [$($resolved.Missing -join ', ')]"
+                }
+                $suiteMap = $resolved.Map
                 break
             }
             Start-Sleep -Seconds 1
         }
+        if (-not $suiteMap) {
+            throw "LIVE_ACCEPTANCE_SERVER_UNREACHABLE: 等待 ${StartupTimeoutSeconds}s 后仍无法连接 $suitesEndpoint（GameServer 未就绪，请检查 $runtimeLogDir\game.stderr.log）。"
+        }
+    } else {
+        throw "LIVE_ACCEPTANCE_SERVER_UNREACHABLE: 无法连接 $suitesEndpoint。请确认 GameServer 已启动且包含最新编译的套件代码（或传入 -AutoStartServers）。"
     }
 
-    if (-not $suiteSummary) {
-        throw "LIVE_ACCEPTANCE_SERVER_UNREACHABLE: 无法从 $suitesEndpoint 获取模块 $ModuleId 的验收套件摘要。请确认 GameServer 已启动且包含最新编译的套件代码（或传入 -AutoStartServers）。"
-    }
-
-    $missingTypes = @($suiteSummary.clusterTopology.missingServerTypes | Where-Object { $_ })
+    $missingTypes = Get-AggregatedMissingServerTypes $suiteMap
     if (($missingTypes -contains 'Cross') -and $AutoStartServers) {
         [IO.Directory]::CreateDirectory($runtimeLogDir) | Out-Null
         $pCross = Start-ClusterProcess -App 'cross' -NodeId $CrossId -LogDir $runtimeLogDir
@@ -252,16 +344,22 @@ try {
         $crossErrLog = Join-Path $runtimeLogDir 'cross.stderr.log'
         $crossDeadline = [DateTimeOffset]::UtcNow.AddSeconds($StartupTimeoutSeconds)
         while ([DateTimeOffset]::UtcNow -lt $crossDeadline) {
+            if ($pGame -and $pGame.HasExited) {
+                throw "LIVE_ACCEPTANCE_GAME_EARLY_EXIT: 等待 CrossServer 期间 GameServer 异常退出 (exitCode=$($pGame.ExitCode))，请检查 $runtimeLogDir\game.stderr.log"
+            }
             if ($pCross.HasExited) {
                 throw "LIVE_ACCEPTANCE_CROSS_EARLY_EXIT: CrossServer 进程异常退出 (exitCode=$($pCross.ExitCode))，请检查 $crossErrLog"
             }
             $crossBootDone = ((Test-Path -LiteralPath $crossErrLog) -and ((Get-Content -LiteralPath $crossErrLog -Raw -ErrorAction SilentlyContinue) -match 'Cross Server startup complete')) -or
                              ((Test-Path -LiteralPath $crossOutLog) -and ((Get-Content -LiteralPath $crossOutLog -Raw -ErrorAction SilentlyContinue) -match '跨服\[.+\]启动成功'))
             if ($crossBootDone) {
-                $suiteSummary = Get-LiveSuiteSummary $targetModuleId
-                $missingTypes = @($suiteSummary.clusterTopology.missingServerTypes | Where-Object { $_ })
-                if ($missingTypes -notcontains 'Cross') {
-                    break
+                $suitesState = Get-LiveSuitesState
+                if ($suitesState.Reachable) {
+                    $suiteMap = (Resolve-TargetSuiteMap $suitesState.Suites $targetModules).Map
+                    $missingTypes = Get-AggregatedMissingServerTypes $suiteMap
+                    if ($missingTypes -notcontains 'Cross') {
+                        break
+                    }
                 }
             }
             Start-Sleep -Seconds 1
@@ -275,53 +373,94 @@ try {
 
         $loginDeadline = [DateTimeOffset]::UtcNow.AddSeconds($StartupTimeoutSeconds)
         while ([DateTimeOffset]::UtcNow -lt $loginDeadline) {
+            if ($pGame -and $pGame.HasExited) {
+                throw "LIVE_ACCEPTANCE_GAME_EARLY_EXIT: 等待 LoginServer 期间 GameServer 异常退出 (exitCode=$($pGame.ExitCode))，请检查 $runtimeLogDir\game.stderr.log"
+            }
             if ($pLoginAuto.HasExited) {
                 throw "LIVE_ACCEPTANCE_LOGIN_EARLY_EXIT: LoginServer 进程异常退出 (exitCode=$($pLoginAuto.ExitCode))，请检查 $runtimeLogDir\login.stderr.log"
             }
-            $suiteSummary = Get-LiveSuiteSummary $targetModuleId
-            $missingTypes = @($suiteSummary.clusterTopology.missingServerTypes | Where-Object { $_ })
-            if ($missingTypes -notcontains 'Login') {
-                break
+            $suitesState = Get-LiveSuitesState
+            if ($suitesState.Reachable) {
+                $suiteMap = (Resolve-TargetSuiteMap $suitesState.Suites $targetModules).Map
+                $missingTypes = Get-AggregatedMissingServerTypes $suiteMap
+                if ($missingTypes -notcontains 'Login') {
+                    break
+                }
             }
             Start-Sleep -Seconds 1
         }
     }
 
     if ($missingTypes.Count -gt 0) {
-        throw "LIVE_ACCEPTANCE_CLUSTER_NOT_READY: 模块 [$($suiteSummary.title)] 要求真实集群节点 [$($suiteSummary.requiredServerTypes -join ', ')]，但当前缺少活跃节点: [$($missingTypes -join ', ')]。请先启动对应服务（如 CrossServer）或传入 -AutoStartServers。"
+        throw "LIVE_ACCEPTANCE_CLUSTER_NOT_READY: 真实集群缺少活跃服务节点 [$($missingTypes -join ', ')]。请先启动对应服务（如 CrossServer）或传入 -AutoStartServers。"
     }
-
-    Write-Host ">>> 集群拓扑核验通过: $($suiteSummary.clusterTopology | ConvertTo-Json -Compress)" -ForegroundColor Green
 
     if (-not [string]::IsNullOrWhiteSpace($ExpectedPanelFile)) {
         Test-ExpectedPanelVisible -BaseUri $baseUri -Headers $requestHeaders -PanelFileName $ExpectedPanelFile.Trim()
     }
 
-    $reqBody = @{
-        moduleId          = $targetModuleId
-        mode              = $Mode
-        caseId            = $CaseId
-        maxMatrixRows     = $MaxMatrixRows
-        requireLiveCluster = $true
-    } | ConvertTo-Json -Compress
+    $overallFailures = [System.Collections.Generic.List[string]]::new()
+    $blockingWarningPattern = '^(?:UNCOVERED_BRANCH:|CLUSTER_TOPOLOGY_MISSING:|MATRIX_TRUNCATED:)|抛出异常|熔断器'
 
-    Write-Host ">>> 触发真实服务器进程内双轨验收: moduleId=$ModuleId ($($suiteSummary.title)), mode=$Mode ..." -ForegroundColor Cyan
-    $runResp = Invoke-RestMethod -Uri $runEndpoint -Method Post -Headers $requestHeaders -ContentType 'application/json; charset=utf-8' -Body $reqBody -TimeoutSec $RequestTimeoutSeconds
+    foreach ($t in $targetModules) {
+        $suiteSummary = $suiteMap[$t.Int]
+        Write-Host ">>> 集群拓扑核验通过 [$($t.Raw) - $($suiteSummary.title)]: $($suiteSummary.clusterTopology | ConvertTo-Json -Compress)" -ForegroundColor Green
 
-    if (-not $runResp -or -not $runResp.ok -or -not $runResp.data) {
-        $errMsg = if ($runResp) { ($runResp | ConvertTo-Json -Compress) } else { 'EMPTY_RESPONSE' }
-        throw "LIVE_ACCEPTANCE_RUN_FAILED: $errMsg"
+        $reqBody = @{
+            moduleId           = $t.Int
+            mode               = $Mode
+            caseId             = $CaseId
+            maxMatrixRows      = $MaxMatrixRows
+            requireLiveCluster = $true
+        } | ConvertTo-Json -Compress
+
+        Write-Host ">>> 触发真实服务器进程内双轨验收: moduleId=$($t.Raw) ($($suiteSummary.title)), mode=$Mode ..." -ForegroundColor Cyan
+        $runResp = Invoke-RestMethod -Uri $runEndpoint -Method Post -Headers $requestHeaders -ContentType 'application/json; charset=utf-8' -Body $reqBody -TimeoutSec $RequestTimeoutSeconds
+
+        if (-not $runResp -or -not $runResp.ok -or -not $runResp.data) {
+            $errMsg = if ($runResp) { ($runResp | ConvertTo-Json -Compress) } else { 'EMPTY_RESPONSE' }
+            throw "LIVE_ACCEPTANCE_RUN_FAILED [$($t.Raw)]: $errMsg"
+        }
+
+        $report = if ($runResp.data.report) { $runResp.data.report } else { $runResp.data }
+        Write-Output ("LIVE_ACCEPTANCE_REPORT: " + ($report | ConvertTo-Json -Depth 10 -Compress))
+
+        $moduleIssues = [System.Collections.Generic.List[string]]::new()
+        if (-not $report.success -or [int]$report.failedCases -gt 0) {
+            $moduleIssues.Add("success=$($report.success), failedCases=$($report.failedCases)")
+        }
+        if ($report.statusCounts) {
+            foreach ($k in @('provisionFailed', 'fixtureDefect', 'sutFailure', 'assertionFailed')) {
+                if ([int]$report.statusCounts.$k -gt 0) {
+                    $moduleIssues.Add("statusCounts.$k=$($report.statusCounts.$k)")
+                }
+            }
+        }
+        if (-not $report.clusterTopology -or -not $report.clusterTopology.liveServerRuntime -or -not $report.clusterTopology.ready) {
+            $moduleIssues.Add("clusterTopology.liveServerRuntime=$($report.clusterTopology.liveServerRuntime), ready=$($report.clusterTopology.ready)")
+        }
+        if (-not $AllowWarnings -and $report.warnings) {
+            $blockingWarnings = @($report.warnings | Where-Object { [string]$_ -match $blockingWarningPattern })
+            if ($blockingWarnings.Count -gt 0) {
+                $moduleIssues.Add("blockingWarnings=[$($blockingWarnings -join '; ')]")
+            }
+        }
+
+        if ($moduleIssues.Count -gt 0) {
+            $msg = "模块 $($t.Raw) [$($report.title)] 真实服验收未达标: total=$($report.totalCases), passed=$($report.passedCases), $($moduleIssues -join '; ')"
+            Write-Host ">>> [FAILED] $msg" -ForegroundColor Red
+            $overallFailures.Add($msg)
+        } else {
+            Write-Host ">>> [PASSED] 模块 $($t.Raw) [$($report.title)] 真实服双轨验收全部通过: total=$($report.totalCases), passed=$($report.passedCases), elapsed=$($report.elapsedMs)ms" -ForegroundColor Green
+        }
     }
 
-    $report = if ($runResp.data.report) { $runResp.data.report } else { $runResp.data }
-    Write-Output ("LIVE_ACCEPTANCE_REPORT: " + ($report | ConvertTo-Json -Depth 10 -Compress))
-
-    if (-not $report.success -or [int]$report.failedCases -gt 0) {
-        Write-Host ">>> [FAILED] 模块 [$($report.title)] 真实服验收存在失败项: total=$($report.totalCases), passed=$($report.passedCases), failed=$($report.failedCases)" -ForegroundColor Red
+    if ($overallFailures.Count -gt 0) {
+        Write-Host ">>> [SUMMARY FAILED] 共 $($overallFailures.Count)/$($targetModules.Count) 个模块验收失败" -ForegroundColor Red
         exit 1
     }
 
-    Write-Host ">>> [PASSED] 模块 [$($report.title)] 真实服双轨验收全部通过: total=$($report.totalCases), passed=$($report.passedCases), elapsed=$($report.elapsedMs)ms" -ForegroundColor Green
+    Write-Host ">>> [SUMMARY PASSED] 全部 $($targetModules.Count) 个模块真实服双轨验收均已严格通过" -ForegroundColor Green
     exit 0
 } finally {
     foreach ($proc in $spawnedProcesses) {
@@ -333,4 +472,5 @@ try {
             } catch {}
         }
     }
+    Remove-OldRuntimeDirs -RuntimeRoot $runtimeRoot -KeepPath $runtimeLogDir -KeepCount 5
 }

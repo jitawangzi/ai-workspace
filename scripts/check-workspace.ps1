@@ -166,7 +166,9 @@ if ($Mode -eq 'Syntax') {
     )
     $allGuardText = ($allGuardDocs | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
     Assert-Contract ($allGuardText -notmatch '990_000_000L|\b100023\b|\bprovisionArrayCost\b|\bprovisionFlatCost\b|\bclearCompetingFreeTicketIfNecessary\b|enume\.ItemUse|\bonDayReset\(|\bgetCrossServerInterface\(') 'Confirmed stale constants or non-existent APIs regressed into docs/skills'
+    Assert-Contract ($allGuardText -notmatch 'pwsh\s+(?:-NoProfile\s+)?-File\s+\./ai-sop\.ps1[^\r\n]*-Arguments\s+@\(') 'Docs/skills must invoke & ./ai-sop.ps1 inside PowerShell when passing -Arguments @(...)'
     $profiles = Get-Content -LiteralPath (Join-Path $aiRoot 'context/verification-commands.json') -Raw | ConvertFrom-Json
+    Assert-Contract ($profiles.tierGates -and $profiles.tierGates.T4 -and @($profiles.tierGates.T4.requiredBatches).Count -gt 0) 'Host verification-commands.json must declare non-empty tierGates.T4.requiredBatches'
     Assert-Contract (($profiles.commands.compile.arguments -join ' ') -match 'mvn.*compile') 'Java compile profile must invoke Maven'
     Assert-Contract (($profiles.commands.'java-unit-smoke'.arguments -join ' ') -match 'run-java-tests.ps1.*core.*TagManagerTest') 'Java smoke profile must execute actual selected JUnit tests'
     foreach ($name in @('project-summary.md','coding-style.md','business-logic-pattern.md','project-tooling.md')) {

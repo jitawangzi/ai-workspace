@@ -29,7 +29,7 @@ pwsh -NoProfile -File ./ai-sop.ps1 Doctor
 pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Discover
 ```
 
-纯问答或只读排查无需启动任务；准备修改代码、配置或文档时，由主会话执行 `Task Start` / `Resume`（默认 T2；T1/T3 由人工显式指定）。
+纯问答或只读排查无需启动任务；准备修改代码、配置或文档时，由主会话执行 `Task Start` / `Resume`（默认 T2；T1/T3/T4 由人工显式指定）。
 
 构建、测试与验证 Profile 用法见 [project-tooling.md](context/project-tooling.md)。
 

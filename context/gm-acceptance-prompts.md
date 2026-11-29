@@ -1,5 +1,5 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-11-28 expiresAt:2027-05 -->
-# T3 完工后 GM 调试、业务测试台与全量双轨验收提示词手册
+<!-- context-meta owner:jitawangzi reviewedAt:2026-11-30 expiresAt:2027-06 -->
+# T3/T4 业务调试、测试台与全量双轨验收提示词手册
 
 > **适用时机**：既可用于 **原生 `T4` 全流程「开发 + 内审 + 全量验收返工 + 引擎硬门禁放行」**，也可在功能开发完成后按需单独补充业务测试台与双轨真服全量验收。
 > 配套上层编排技能与底层细节详见 [feature-acceptance-gate](../skills/feature-acceptance-gate/SKILL.md)、[client-test.md](client-test.md)、[project-tooling.md](project-tooling.md)、[feature-test-panel-generator](../skills/feature-test-panel-generator/SKILL.md) 与 [module-acceptance-tester](../skills/module-acceptance-tester/SKILL.md)。

@@ -20,7 +20,7 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
 
 | 接入模式 | 适用场景 | 人工介入点 | SOP 档位 |
 |---|---|---|---|
-| **模式 A：原生 `T4` 全流程闭环** | 新功能从需求/设计起步，希望“设计拍板后全自动开发、审查、测试、验收、修 Bug 直到引擎门禁放行交付” | 仅需求/设计 `01`/`06` 审批（以及遇配表错/需求歧义/缺中间件时的停机升级） | 原生 **`T4`**（`-Tier T4 -UserRequest "..."`，建议配合 `/goal`） |
+| **模式 A：原生 `T4` 全流程闭环** | 具备业务测试页与模块双轨验收套件的新功能，希望“设计拍板后全自动开发、审查、测试、验收、修 Bug 直到引擎门禁放行交付”（纯底座/无单一模块号改造仍走 **`T3`**） | 仅需求/设计 `01`/`06` 审批（以及遇配表错/需求歧义/缺中间件时的停机升级） | 原生 **`T4`**（`-Tier T4 -UserRequest "..."`，建议配合 `/goal`） |
 | **模式 B：独立后置验收闭环** | 某功能或模块已完成代码开发，现需补齐业务测试台 + 双轨全量验收并闭环清 Bug | 启动后仅异常升级才打断 | 默认 **`T2`** |
 
 ---
@@ -41,9 +41,10 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
 严格遵循 [feature-test-panel-generator](../feature-test-panel-generator/SKILL.md) 规范，产出供 QA 点测与 Dev 复现 Bug 共用的独立热重载网页：
 1. 在仓库根目录生成或更新 `gm-console/panels/<panel-id>.html`（与 `GmConsolePanelLoader.DEFAULT_PANELS_DIR = "gm-console/panels"` 一致；按 `1 玩法/子系统 = 1 独立页` 解耦，标杆为 `gm-console/panels/shop.html`，切勿放到 `game/src/main/resources/`）。
 2. 顶部前 8KB 必须声明合法 `<!-- @gm-panel { ... } -->` 元数据；页面必须动态调用 `window.GmConsole.queryConfigList` 拉取最新配置（严禁硬编码配表行），包含顶部中文业务反馈条、快捷造数/模块重置/跨天、白盒状态看板，以及核心高频边界/Bug 复现脚本入口。
-3. 执行统一静态自检并纳入 SOP 证据：
-   - 先单页精检：`pwsh -NoProfile -File ./.ai-workspace/scripts/check-gm-panel.ps1 -PanelFile <panel-id>.html`
-   - 再全量留证：`Task -Operation Run ... -Profile gm-panel-check`（校验全部 `gm-console/panels/*.html` 的文件名正则、`@gm-panel` JSON、Node `vm.Script` 语法以及暗色/晴日浅灰/暖纸三套 CSS 变量适配）。
+3. 执行本页快速静态自检（避免在此阶段提前登记 `Task Run -Profile gm-panel-check`，因为 Stage 2 写 Java 测试后会立即触发 `T4_REQUIRED_BATCH_STALE`；正式 SOP `gm-panel-check` 留证统一放在 Stage 4 定稿后执行）：
+   ```powershell
+   pwsh -NoProfile -File ./.ai-workspace/scripts/check-gm-panel.ps1 -PanelFile <panel-id>.html
+   ```
 4. **可选浏览器端到端冒烟（有浏览器工具或用户配合 `/browser` 时）**：真服启动后访问 `http://127.0.0.1:18080/gm-console`，切至该业务测试页并测试核心造数与主链路按钮，确认页面渲染正常、接口响应无参数错且浏览器控制台零 `console.error`（无可用浏览器能力时在报告中如实注明“浏览器交互冒烟未运行”，不作伪造）。
 
 ### Stage 2：双轨自动化套件与真服全量扫描（调用步骤 4）
@@ -56,17 +57,17 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
    - 轨道一 `CONTRACT`：正向主链路（响应码 + 资源流水净额 + 模块持久化状态）、条件/资源不足拦截、上限拦截、跨周期重置、并发/重复请求幂等；涉及跨服模块必须重写 `getRequiredServerTypes()` 并全程走真实协议/跨服 RPC；
    - 轨道二 `MATRIX_SCAN`：扫描关联正式 XML 配表 100% 全配置行，声明全部多态分支键 `getDeclaredBranches()`（确保零 `UNCOVERED_BRANCH`），做好沙盒玩家复位与跨服测试实体清理；
    - **新业务模块的 JUnit 回归测试默认独立放在 `server.git` 内**的 `game/src/test/java/cn/game/games/net/game/gm/acceptance/<Feature>ModuleAcceptanceTest.java`（不改动 `.ai-workspace.git` 共享清单，避免多分支并行开发冲突）；仅当修改平台核心标杆套件时，才需同步 `ModuleAcceptancePlatformTest` 与 `.ai-workspace/context/test-suites/module-acceptance-platform.json`。
-3. **三段式真实执行与 SOP 证据链留证**：
-   - 运行 `Task -Operation Run ... -Profile compile-tests`；
-   - 运行新业务模块独立 JUnit 回归（纳入 `task.json` 证据链），同时可按需加跑平台基线 `module-acceptance-platform`：
+3. **三段式真实执行与 SOP 证据链留证（在 PowerShell 内使用 `& ./ai-sop.ps1` 调用带 `-Arguments @(...)` 的命令）**：
+   - 运行 `pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile compile-tests`；
+   - 在 PowerShell 会话内通过 `& ./ai-sop.ps1` 运行新业务模块独立 JUnit 回归（纳入 `task.json` 证据链；不要在外部 `-File` 调用方式下传 `-Arguments` 数组表达式，否则数组元素会被拆解报错），同时可按需加跑平台基线 `module-acceptance-platform`：
      ```powershell
-     pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch module-acceptance-<moduleKey> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-java-tests.ps1','-Project','game','-Test','<Feature>ModuleAcceptanceTest') -TimeoutSeconds 1800
+     & ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch module-acceptance-<moduleKey> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-java-tests.ps1','-Project','game','-Test','<Feature>ModuleAcceptanceTest') -TimeoutSeconds 1800
      ```
-   - 通过 `Task Run` 执行真服集群全量扫描，使 `task.json` 自动记录真服验收结果与日志路径（带 `-ExpectedPanelFile` 校验热扫描可见，`-AutoCompile` 确保最新字节码，`-ForceRestartServers` 防命中旧测试节点且检测 `18080` 端口非受管占用冲突）：
+   - 在 PowerShell 会话内通过 `& ./ai-sop.ps1` 执行真服集群全量扫描（`T4` 严禁传 `-AllowPartial` / `-AllowWarnings`；跨多个模块的功能用逗号合并传 `-ModuleId '0x15,0x16'` 在同批复用集群跑完，避免多次运行覆盖同一 `live-acceptance` 批次记录；`-ExpectedPanelFile` 校验热扫描可见，`-AutoCompile` + `-ForceRestartServers` 确保运行最新字节码且拦截旧服占用）：
      ```powershell
-     pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch live-acceptance -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-live-module-acceptance.ps1','-ModuleId','<0x..>','-Mode','ALL','-AutoStartServers','-ForceRestartServers','-AutoCompile','-ExpectedPanelFile','<panel-id>.html') -TimeoutSeconds 900
+     & ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch live-acceptance -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-live-module-acceptance.ps1','-ModuleId','<0x..>','-Mode','ALL','-AutoStartServers','-ForceRestartServers','-AutoCompile','-ExpectedPanelFile','<panel-id>.html') -TimeoutSeconds 1800
      ```
-     （手工临时复测也可直接运行 `run-live-module-acceptance.ps1`；常用扩展参数：`-IncludeLogin`、`-StartupTimeoutSeconds <秒>` 默认 `120`、`-MaxMatrixRows <行>` 默认 `2000`、`-RequestTimeoutSeconds <秒>` 默认 `300`，大表或慢跨服按需调大并同步放宽 `-TimeoutSeconds`。）
+     （手工临时单条复测才可按需加 `-AllowPartial`/`-AllowWarnings`；常用扩展参数：`-IncludeLogin`、`-StartupTimeoutSeconds <秒>` 默认 `120`、`-MaxMatrixRows <行>` 默认 `2000`、`-RequestTimeoutSeconds <秒>` 默认 `300`，大表或慢跨服按需调大并同步放宽 `-TimeoutSeconds`。）
 
 ### Stage 3：失败归因三路由与返工闭环（含熔断机制）
 
@@ -84,17 +85,20 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
 
 在全部以下 **4 项最新证据** 真实采集并核验通过前，**严禁宣布验收通过或调用 `Task Complete`**：
 
-1. **业务测试页门禁**：`gm-console/panels/<panel-id>.html` 已生成/更新，`Task Run -Profile gm-panel-check` PASS（涵盖文件名、`@gm-panel` JSON、Node `vm.Script` JS 语法与三主题检查），且真服 `/gm-console/api/panels` 已识别（`-ExpectedPanelFile <panel-id>.html` 核验通过）；若执行了浏览器冒烟则附页面截图/零 `console.error` 结论。
-2. **引擎注册与单测留证门禁**：`XxxModuleAcceptanceSuite` 已在 `ModuleAcceptanceEngine` 构造器完成 `registerSuite(...)`，独立 `<Feature>ModuleAcceptanceTest`（以及按需平台回归）且最后一次编辑后的 `Task Run -Profile compile-tests`、`Task Run -Batch module-acceptance-<key>` 均 PASS。
-3. **真服集群全量门禁**：基于最新源码重编译重启后的 `Task Run -Batch live-acceptance`（`run-live-module-acceptance.ps1`）输出 `LIVE_ACCEPTANCE_REPORT` 与任务运行日志均通过，且报告满足（字段对齐 `ModuleAcceptanceReport.toMap()`）：
+1. **业务测试页终审门禁（Stage 4 统一留证）**：在全部代码、测试页与规格定稿之后，执行 `pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile gm-panel-check` 并核验 PASS（覆盖文件名、`@gm-panel` JSON、Node `vm.Script` JS 语法与三主题检查），且真服 `/gm-console/api/panels` 已识别（`-ExpectedPanelFile <panel-id>.html` 核验通过）；若执行了浏览器冒烟则附页面截图/零 `console.error` 结论。
+2. **引擎注册与单测留证门禁**：`XxxModuleAcceptanceSuite` 已在 `ModuleAcceptanceEngine` 构造器完成 `registerSuite(...)`，独立 `<Feature>ModuleAcceptanceTest`（以及按需平台回归）且最后一次编辑后的 `Task Run -Profile compile-tests`、`& ./ai-sop.ps1 Task -Operation Run ... -Batch module-acceptance-<key>` 均 PASS。
+3. **真服集群全量门禁**：基于最新源码重编译重启后的 `live-acceptance`（`-Mode ALL`、无 `-CaseId`、未开启 `-AllowPartial`/`-AllowWarnings`）输出 `LIVE_ACCEPTANCE_REPORT` 与任务运行日志均通过，且报告满足（字段对齐 `ModuleAcceptanceReport.toMap()`）：
    - `success == true`
    - `failedCases == 0`
    - `statusCounts.provisionFailed == 0`
    - `statusCounts.fixtureDefect == 0`
    - `statusCounts.sutFailure == 0`
    - `statusCounts.assertionFailed == 0`
-   - `clusterTopology.liveServerRuntime == true` 且 `clusterTopology.ready == true`（已覆盖 `MATRIX_SCAN` 100% 正式 XML 配表行与全量 `getDeclaredBranches()`）
-4. **闭环返工与同步门禁**：记录清楚本次返工轮次（0 轮一次通过，或第 1..N 轮缺陷单 `.ai-workspace/.runtime/acceptance-defects/<FeatureName>-round<N>.md` 归因、修复角色、改动文件、复测通过证据），并按当前任务档位完成 `RecordSync`（若含 `T3`/`T4` 源码修复，受影响规格/用例同步更新；**若任务为 `T4`，须保证在全部文件定稿后，`gm-panel-check` 与 `live-acceptance` 均在当前工作区输入与规格摘要下重新跑绿，否则 `.ai-sop` 引擎会物理拦截 `Task Complete`**）。
+   - `clusterTopology.liveServerRuntime == true` 且 `clusterTopology.ready == true`
+   - `warnings` 无 `UNCOVERED_BRANCH:`、`CLUSTER_TOPOLOGY_MISSING:`、`MATRIX_TRUNCATED:`、套件抛出异常或熔断器告警（已完整覆盖 100% 正式 XML 配表行与全量 `getDeclaredBranches()`）
+4. **闭环返工与档位同步门禁**：记录清楚本次返工轮次（0 轮一次通过，或第 1..N 轮缺陷单 `.ai-workspace/.runtime/acceptance-defects/<FeatureName>-round<N>.md` 归因、修复角色、改动文件、复测通过证据），并严格按当前任务档位完成对应同步门禁：
+   - **若任务为 `T2`**：完成受影响文档/用例同步与 `RecordSync`；
+   - **若任务为 `T4`（继承 `T3`）**：完成 `SyncCoverage`、`SetCaseScope` 与 `ReviewImpact`（`04_change_impact.json`/`05_test_coverage.json`/`06_design_contract.md` 状态有效），**并保证在全部代码、面板与规格文件定稿之后，最后重新跑绿 `gm-panel-check` 与 `live-acceptance`（使二者的 `inputDigest` 与 `specDigest` 均为当前最新，否则 `.ai-sop` 引擎会物理拦截 `Task Complete`）**。
 
 ---
 

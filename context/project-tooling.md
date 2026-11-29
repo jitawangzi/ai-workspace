@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-11-24 expiresAt:2027-05 -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-11-30 expiresAt:2027-06 -->
 # 项目工具与仓库边界
 
 > 底层测试夹具、打包/增量复审导出参数、失败现场清理及历史性能测量细节已拆分至按需文档 [tooling-reference.md](tooling-reference.md)。
@@ -40,6 +40,7 @@ mvn -B '-DskipTests' test-compile
 | `workspace-contract` | test | 目录、文档链接、知识完备性、项目适配与安装投影一致性 |
 | `sop-tests` | test | 自动发现引擎全部测试套件（混合 VCS 回归需 `svn`/`svnadmin`） |
 | `module-acceptance-platform` | test | 进程内模块双轨验收引擎（`CONTRACT` + `MATRIX_SCAN`）与已注册模块套件回归 |
+| `gm-panel-check` | test | 静态校验 `gm-console/panels/*.html` 文件名、元数据 JSON、JS 语法与三主题适配 |
 | `state-integrity` | test | `game` 模块保存快照、保存顺序、风险恢复与支付幂等四组测试 |
 | `payment-trial-tools` | test | 正式反证工具的退出、超时、清理与报告判定回归（不连业务服务） |
 | `first-charge-calibration` | test | 在线首充分支的替身与正式买入契约校准 |
@@ -49,6 +50,7 @@ mvn -B '-DskipTests' test-compile
 
 - **JUnit 5 报告门禁**：Java Profile 通过 `scripts/run-java-tests.ps1` 调用 Surefire 3.5.2（避免默认 2.12.4 跳过 JUnit 5），核对本轮新生成 XML，零执行/全跳过/失败均不通过；定向验证可传 `-Project` / `-Test` / `-ExpectedTestsFile <JSON>`。
 - **适用边界**：`workspace-*` 仅适用于只改工作流资料/脚本的任务，不能替代 Java 编译或行为测试。
+- **T4 宿主门禁与适用边界**：[verification-commands.json](verification-commands.json) 的 `tierGates.T4.requiredBatches` 声明 `gm-panel-check` 与 `live-acceptance`。**适用范围**：`T4` 适用于具备业务测试页与模块双轨验收套件的业务功能开发；纯底层/跨模块基础改造按 `T3` 执行。因 `live-acceptance` 按模块传参，在 PowerShell 内以 `& ./ai-sop.ps1 Task -Operation Run ... -Batch live-acceptance` 执行（跨多模块时可传 `-ModuleId '0x15,0x16'`）；`ai-sop.ps1 Doctor` 输出 `WARN: ... unmapped requiredBatches=live-acceptance` 属预期行为（由 `ad-hoc Task Run -Batch` 提供证据）。
 
 ## 4. 常用开发与测试脚本
 
