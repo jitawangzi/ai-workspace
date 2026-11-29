@@ -63,7 +63,7 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
      ```powershell
      & ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch module-acceptance-<moduleKey> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-java-tests.ps1','-Project','game','-Test','<Feature>ModuleAcceptanceTest') -TimeoutSeconds 1800
      ```
-   - 在 PowerShell 会话内通过 `& ./ai-sop.ps1` 执行真服集群全量扫描（`T4` 严禁传 `-AllowPartial` / `-AllowWarnings`；跨多个模块的功能用逗号合并传 `-ModuleId '0x15,0x16'` 在同批复用集群跑完，避免多次运行覆盖同一 `live-acceptance` 批次记录；`-ExpectedPanelFile` 校验热扫描可见，`-AutoCompile` + `-ForceRestartServers` 确保运行最新字节码且拦截旧服占用）：
+   - 在 PowerShell 会话内通过 `& ./ai-sop.ps1` 执行真服集群全量扫描（`T4` 严禁传 `-AllowPartial` / `-AllowWarnings`；跨多个模块的功能用逗号合并传 `-ModuleId '0x15,0x16'`，多面板亦可传 `-ExpectedPanelFile 'a.html,b.html'`，在同批复用集群跑完；`-AutoCompile` + `-ForceRestartServers` 确保运行最新字节码且拦截旧服占用）：
      ```powershell
      & ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch live-acceptance -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-live-module-acceptance.ps1','-ModuleId','<0x..>','-Mode','ALL','-AutoStartServers','-ForceRestartServers','-AutoCompile','-ExpectedPanelFile','<panel-id>.html') -TimeoutSeconds 1800
      ```
@@ -85,8 +85,10 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
 
 在全部以下 **4 项最新证据** 真实采集并核验通过前，**严禁宣布验收通过或调用 `Task Complete`**：
 
-1. **业务测试页终审门禁（Stage 4 统一留证）**：在全部代码、测试页与规格定稿之后，执行 `pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile gm-panel-check` 并核验 PASS（覆盖文件名、`@gm-panel` JSON、Node `vm.Script` JS 语法与三主题检查），且真服 `/gm-console/api/panels` 已识别（`-ExpectedPanelFile <panel-id>.html` 核验通过）；若执行了浏览器冒烟则附页面截图/零 `console.error` 结论。
-2. **引擎注册与单测留证门禁**：`XxxModuleAcceptanceSuite` 已在 `ModuleAcceptanceEngine` 构造器完成 `registerSuite(...)`，独立 `<Feature>ModuleAcceptanceTest`（以及按需平台回归）且最后一次编辑后的 `Task Run -Profile compile-tests`、`& ./ai-sop.ps1 Task -Operation Run ... -Batch module-acceptance-<key>` 均 PASS。
+1. **业务测试页终审门禁（Stage 4 统一留证）**：在全部代码、测试页与规格定稿之后，执行 `pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile gm-panel-check` 并核验 PASS（覆盖文件名、`@gm-panel` JSON、Node `vm.Script` JS 语法与三主题检查），且真服 `/gm-console/api/panels` 已识别（`-ExpectedPanelFile <panel-id>.html` 或逗号多面板列表核验通过）；若执行了浏览器冒烟则附页面截图/零 `console.error` 结论。
+2. **引擎注册与全历史批次重刷门禁**：
+   - `XxxModuleAcceptanceSuite` 已在 `ModuleAcceptanceEngine` 构造器完成 `registerSuite(...)`，独立 `<Feature>ModuleAcceptanceTest` 已同步编写；
+   - **全部文件最终定稿后（防止 `STALE_EVIDENCE` / `UNCOVERED_CASES` 拦截）**：必须把当前任务 `task.verifications` 中此前跑过的所有 `compile` 批次（如开发阶段的 `-Profile compile` 与 `-Profile compile-tests`）以及覆盖 `SetCaseScope`（`TC-*`）的业务单测批次（如带 `-CaseMap`/`-CaseIds` 的测试批次），连同 `& ./ai-sop.ps1 Task -Operation Run ... -Batch module-acceptance-<key>` 在**最新工作区快照与规格摘要下重新跑绿**。
 3. **真服集群全量门禁**：基于最新源码重编译重启后的 `live-acceptance`（`-Mode ALL`、无 `-CaseId`、未开启 `-AllowPartial`/`-AllowWarnings`）输出 `LIVE_ACCEPTANCE_REPORT` 与任务运行日志均通过，且报告满足（字段对齐 `ModuleAcceptanceReport.toMap()`）：
    - `success == true`
    - `failedCases == 0`
@@ -95,10 +97,10 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
    - `statusCounts.sutFailure == 0`
    - `statusCounts.assertionFailed == 0`
    - `clusterTopology.liveServerRuntime == true` 且 `clusterTopology.ready == true`
-   - `warnings` 无 `UNCOVERED_BRANCH:`、`CLUSTER_TOPOLOGY_MISSING:`、`MATRIX_TRUNCATED:`、套件抛出异常或熔断器告警（已完整覆盖 100% 正式 XML 配表行与全量 `getDeclaredBranches()`）
+   - `warnings` 无 `UNCOVERED_BRANCH:`、`CLUSTER_TOPOLOGY_MISSING:`、`MATRIX_TRUNCATED:`、`MATRIX_EMPTY:`、套件抛出异常或熔断器告警（已完整覆盖 100% 正式 XML 配表行与全量 `getDeclaredBranches()`）
 4. **闭环返工与档位同步门禁**：记录清楚本次返工轮次（0 轮一次通过，或第 1..N 轮缺陷单 `.ai-workspace/.runtime/acceptance-defects/<FeatureName>-round<N>.md` 归因、修复角色、改动文件、复测通过证据），并严格按当前任务档位完成对应同步门禁：
    - **若任务为 `T2`**：完成受影响文档/用例同步与 `RecordSync`；
-   - **若任务为 `T4`（继承 `T3`）**：完成 `SyncCoverage`、`SetCaseScope` 与 `ReviewImpact`（`04_change_impact.json`/`05_test_coverage.json`/`06_design_contract.md` 状态有效），**并保证在全部代码、面板与规格文件定稿之后，最后重新跑绿 `gm-panel-check` 与 `live-acceptance`（使二者的 `inputDigest` 与 `specDigest` 均为当前最新，否则 `.ai-sop` 引擎会物理拦截 `Task Complete`）**。
+   - **若任务为 `T4`（继承 `T3`）**：完成 `SyncCoverage`、`SetCaseScope` 与 `ReviewImpact`（`04_change_impact.json`/`05_test_coverage.json`/`06_design_contract.md` 状态有效），**并保证上述所有历史编译/测试批次与 `T4` 必过批次（`gm-panel-check`、`live-acceptance`）均基于定稿后的同一工作区输入与规格摘要全绿，否则 `.ai-sop` 引擎会物理拦截 `Task Complete`**。
 
 ---
 

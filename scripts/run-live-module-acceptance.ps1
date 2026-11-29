@@ -32,7 +32,7 @@ param(
 
     [switch]$IncludeLogin,
 
-    [string]$ExpectedPanelFile = '',
+    [string[]]$ExpectedPanelFile = @(),
 
     [switch]$AllowPartial,
 
@@ -239,17 +239,42 @@ function Assert-PortAvailable([int]$Port) {
     throw "LIVE_ACCEPTANCE_PORT_CONFLICT: 端口 $Port 仍被非受管进程占用 [$($details -join '; ')]，已阻断启动以防命中旧进程代码。请先停止该进程或传入匹配的服务节点 ID。"
 }
 
-function Test-ExpectedPanelVisible([string]$BaseUri, [hashtable]$Headers, [string]$PanelFileName) {
+function Resolve-ExpectedPanelFiles([string[]]$RawPanels) {
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $list = [System.Collections.Generic.List[string]]::new()
+    foreach ($entry in $RawPanels) {
+        if ([string]::IsNullOrWhiteSpace($entry)) { continue }
+        foreach ($token in ($entry -split ',')) {
+            $trimmed = $token.Trim()
+            if (-not [string]::IsNullOrWhiteSpace($trimmed) -and $seen.Add($trimmed)) {
+                $list.Add($trimmed)
+            }
+        }
+    }
+    return @($list)
+}
+
+function Test-ExpectedPanelVisible([string]$BaseUri, [hashtable]$Headers, [string[]]$PanelFileNames) {
+    if (-not $PanelFileNames -or $PanelFileNames.Count -eq 0) { return }
     $panelsEndpoint = "$BaseUri/gm-console/api/panels"
     $resp = Invoke-RestMethod -Uri $panelsEndpoint -Method Get -Headers $Headers -TimeoutSec 15
     if (-not $resp -or -not $resp.ok -or $null -eq $resp.data) {
         throw "LIVE_ACCEPTANCE_PANEL_API_FAILED: 查询 $panelsEndpoint 失败"
     }
-    $matched = @($resp.data | Where-Object { $_.file -eq $PanelFileName -and $_.hasMetadata -eq $true })
-    if ($matched.Count -eq 0) {
-        throw "LIVE_ACCEPTANCE_PANEL_NOT_VISIBLE: 真实服已就绪但未扫描到业务测试页 [$PanelFileName]（请确认文件位于 gm-console/panels/ 且顶部包含合法 @gm-panel 元数据）。"
+    $missingPanels = [System.Collections.Generic.List[string]]::new()
+    $foundSummaries = [System.Collections.Generic.List[string]]::new()
+    foreach ($panelFileName in $PanelFileNames) {
+        $matched = @($resp.data | Where-Object { $_.file -eq $panelFileName -and $_.hasMetadata -eq $true })
+        if ($matched.Count -eq 0) {
+            $missingPanels.Add($panelFileName)
+        } else {
+            $foundSummaries.Add("$panelFileName ($($matched[0].title))")
+        }
     }
-    Write-Host ">>> 业务测试页热加载可见性核验通过: $PanelFileName ($($matched[0].title))" -ForegroundColor Green
+    if ($missingPanels.Count -gt 0) {
+        throw "LIVE_ACCEPTANCE_PANEL_NOT_VISIBLE: 真实服已就绪但未扫描到业务测试页 [$($missingPanels -join ', ')]（请确认文件位于 gm-console/panels/ 且顶部包含合法 @gm-panel 元数据）。"
+    }
+    Write-Host ">>> 业务测试页热加载可见性核验通过: $($foundSummaries -join '; ')" -ForegroundColor Green
 }
 
 function Remove-OldRuntimeDirs([string]$RuntimeRoot, [string]$KeepPath, [int]$KeepCount = 5) {
@@ -267,8 +292,10 @@ function Remove-OldRuntimeDirs([string]$RuntimeRoot, [string]$KeepPath, [int]$Ke
     } catch {}
 }
 
+$expectedPanelList = Resolve-ExpectedPanelFiles $ExpectedPanelFile
 $spawnedProcesses = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
 $pGame = $null
+$pLogin = $null
 $runtimeRoot = Join-Path $hostRoot '.ai-workspace\.runtime\live-acceptance'
 $runtimeLogDir = Join-Path $runtimeRoot ("run-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 
@@ -293,7 +320,7 @@ try {
 
     $suitesState = Get-LiveSuitesState
     if ($suitesState.Reachable) {
-        if ($AutoCompile -and $AutoStartServers -and -not $ForceRestartServers) {
+        if ($AutoCompile -and -not $ForceRestartServers) {
             throw "LIVE_ACCEPTANCE_STALE_SERVER_RUNNING: 指定了 -AutoCompile 且本机 $($GmConsoleUri.Authority) 已有服务运行，但未传 -ForceRestartServers；已阻断执行以防连到旧字节码进程。"
         }
         $resolved = Resolve-TargetSuiteMap $suitesState.Suites $targetModules
@@ -367,17 +394,21 @@ try {
     }
 
     if (($missingTypes -contains 'Login') -and $AutoStartServers) {
-        [IO.Directory]::CreateDirectory($runtimeLogDir) | Out-Null
-        $pLoginAuto = Start-ClusterProcess -App 'login' -NodeId $LoginId -LogDir $runtimeLogDir
-        $spawnedProcesses.Add($pLoginAuto)
+        if ($null -eq $pLogin -or $pLogin.HasExited) {
+            [IO.Directory]::CreateDirectory($runtimeLogDir) | Out-Null
+            $pLogin = Start-ClusterProcess -App 'login' -NodeId $LoginId -LogDir $runtimeLogDir
+            $spawnedProcesses.Add($pLogin)
+        } else {
+            Write-Host ">>> 复用已由 -IncludeLogin 拉起的 LoginServer (PID=$($pLogin.Id))，等待注册就绪..." -ForegroundColor Cyan
+        }
 
         $loginDeadline = [DateTimeOffset]::UtcNow.AddSeconds($StartupTimeoutSeconds)
         while ([DateTimeOffset]::UtcNow -lt $loginDeadline) {
             if ($pGame -and $pGame.HasExited) {
                 throw "LIVE_ACCEPTANCE_GAME_EARLY_EXIT: 等待 LoginServer 期间 GameServer 异常退出 (exitCode=$($pGame.ExitCode))，请检查 $runtimeLogDir\game.stderr.log"
             }
-            if ($pLoginAuto.HasExited) {
-                throw "LIVE_ACCEPTANCE_LOGIN_EARLY_EXIT: LoginServer 进程异常退出 (exitCode=$($pLoginAuto.ExitCode))，请检查 $runtimeLogDir\login.stderr.log"
+            if ($pLogin.HasExited) {
+                throw "LIVE_ACCEPTANCE_LOGIN_EARLY_EXIT: LoginServer 进程异常退出 (exitCode=$($pLogin.ExitCode))，请检查 $runtimeLogDir\login.stderr.log"
             }
             $suitesState = Get-LiveSuitesState
             if ($suitesState.Reachable) {
@@ -395,12 +426,12 @@ try {
         throw "LIVE_ACCEPTANCE_CLUSTER_NOT_READY: 真实集群缺少活跃服务节点 [$($missingTypes -join ', ')]。请先启动对应服务（如 CrossServer）或传入 -AutoStartServers。"
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($ExpectedPanelFile)) {
-        Test-ExpectedPanelVisible -BaseUri $baseUri -Headers $requestHeaders -PanelFileName $ExpectedPanelFile.Trim()
+    if ($expectedPanelList.Count -gt 0) {
+        Test-ExpectedPanelVisible -BaseUri $baseUri -Headers $requestHeaders -PanelFileNames $expectedPanelList
     }
 
     $overallFailures = [System.Collections.Generic.List[string]]::new()
-    $blockingWarningPattern = '^(?:UNCOVERED_BRANCH:|CLUSTER_TOPOLOGY_MISSING:|MATRIX_TRUNCATED:)|抛出异常|熔断器'
+    $blockingWarningPattern = '^(?:UNCOVERED_BRANCH:|CLUSTER_TOPOLOGY_MISSING:|MATRIX_TRUNCATED:|MATRIX_EMPTY:)|抛出异常|熔断器'
 
     foreach ($t in $targetModules) {
         $suiteSummary = $suiteMap[$t.Int]
