@@ -89,6 +89,9 @@ if (-not $AllowPartial) {
         throw "LIVE_ACCEPTANCE_PARTIAL_FORBIDDEN: 默认严格模式禁止传入非空 -CaseId（'$CaseId'），防止单条用例跑绿全量门禁；如仅为临时重试单条，请显式传入 -AllowPartial。"
     }
 }
+if ($ForceRestartServers -and -not $AutoStartServers) {
+    throw 'LIVE_ACCEPTANCE_INVALID_FLAGS: -ForceRestartServers 必须与 -AutoStartServers 一起传入，以防单独传入时跳过旧服重启。'
+}
 
 $targetModules = Resolve-TargetModules $ModuleId
 $baseUri = $GmConsoleUri.AbsoluteUri.TrimEnd('/')
