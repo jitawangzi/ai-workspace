@@ -13,6 +13,18 @@
     {
       "path": "logs",
       "reason": "运行时日志输出：GameSSLogger、LoggerManager 与 Log4j2 配置写入该目录，宿主 .gitignore 已忽略；包含正在写入且无 .log 后缀的 sslog/log.<date>_<index>，不属于源码、构建输入或测试 fixture。"
+    },
+    {
+      "path": "game/logs",
+      "reason": "GameServer 与 GM 控制台审计日志输出目录（如 gm-console-audit.jsonl），单测或真服运行期写入，不属于源码、构建输入或测试 fixture。"
+    },
+    {
+      "path": "cross/logs",
+      "reason": "CrossServer 运行时日志输出目录，不属于源码、构建输入或测试 fixture。"
+    },
+    {
+      "path": "login/logs",
+      "reason": "LoginServer 运行时日志输出目录，不属于源码、构建输入或测试 fixture。"
     }
   ]
 }

@@ -88,7 +88,8 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
 1. **业务测试页终审门禁（Stage 4 统一留证）**：在全部代码、测试页与规格定稿之后，执行 `pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile gm-panel-check` 并核验 PASS（覆盖文件名、`@gm-panel` JSON、Node `vm.Script` JS 语法与三主题检查），且真服 `/gm-console/api/panels` 已识别（`-ExpectedPanelFile <panel-id>.html` 或逗号多面板列表核验通过）；若执行了浏览器冒烟则附页面截图/零 `console.error` 结论。
 2. **引擎注册与全历史批次重刷门禁**：
    - `XxxModuleAcceptanceSuite` 已在 `ModuleAcceptanceEngine` 构造器完成 `registerSuite(...)`，独立 `<Feature>ModuleAcceptanceTest` 已同步编写；
-   - **全部文件最终定稿后（防止 `STALE_EVIDENCE` / `UNCOVERED_CASES` 拦截）**：必须把当前任务 `task.verifications` 中此前跑过的所有 `compile` 批次（如开发阶段的 `-Profile compile` 与 `-Profile compile-tests`）以及覆盖 `SetCaseScope`（`TC-*`）的业务单测批次（如带 `-CaseMap`/`-CaseIds` 的测试批次），连同 `& ./ai-sop.ps1 Task -Operation Run ... -Batch module-acceptance-<key>` 在**最新工作区快照与规格摘要下重新跑绿**。
+   - **静态元信息前置核验（避免重复拉起真服集群）**：在触发最终一轮编译/测试/真服刷新**之前**，先一次性定稿全部源码、测试页与 `04_change_impact.json` / `05_test_coverage.json`（含 `entryPointIds`、`SyncCoverage`、`SetCaseScope`），并先跑通 `ValidateTestCoverage` 确认零缺失，避免 `Task Complete` 逐项报错导致 `live-acceptance` 反复重启；
+   - **全部文件最终定稿后（防止 `STALE_EVIDENCE` / `UNCOVERED_CASES` 拦截）**：将当前任务 `task.verifications` 中此前跑过的所有 `compile` 批次（如开发阶段的 `-Profile compile` 与 `-Profile compile-tests`）以及覆盖 `SetCaseScope`（`TC-*`）的业务单测批次（如带 `-CaseMap`/`-CaseIds` 的测试批次），连同 `gm-panel-check`、`module-acceptance-<key>` 与 `live-acceptance`（`-TimeoutSeconds 1800`）在**最新工作区快照与规格摘要下一次性跑绿**。
 3. **真服集群全量门禁**：基于最新源码重编译重启后的 `live-acceptance`（`-Mode ALL`、无 `-CaseId`、未开启 `-AllowPartial`/`-AllowWarnings`）输出 `LIVE_ACCEPTANCE_REPORT` 与任务运行日志均通过，且报告满足（字段对齐 `ModuleAcceptanceReport.toMap()`）：
    - `success == true`
    - `failedCases == 0`

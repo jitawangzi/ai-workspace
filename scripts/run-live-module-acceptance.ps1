@@ -78,7 +78,7 @@ function Resolve-TargetModules([string[]]$RawModules) {
     if ($list.Count -eq 0) {
         throw 'LIVE_ACCEPTANCE_MODULE_ID_EMPTY: 请至少传入一个有效的 -ModuleId（如 0x15 或 0x15,0x16）'
     }
-    return $list
+    return ,$list
 }
 
 if (-not $AllowPartial) {
