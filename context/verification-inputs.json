@@ -5,6 +5,7 @@
     ".ai-workspace/context",
     ".ai-workspace/skills",
     ".ai-workspace/scripts",
+    ".ai-workspace/templates",
     ".ai-workspace/workflows",
     ".ai-workspace/commit.cmd",
     ".ai-workspace/pull.cmd"

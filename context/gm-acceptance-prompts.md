@@ -76,10 +76,11 @@
 ```text
 请调用 feature-test-panel-generator 技能（默认 T2 档位），为功能 <FeatureName>（对应玩法：<玩法中文名>，协议模块：<如 0x11 / ActivityMsg.proto>）生成业务功能测试页 gm-console/panels/<panel_id>.html。
 要求：
-1. 严格结合 .ai-workspace/specs/features/<FeatureName>/ 下的规格文档、真实 Handler/Module 源码与最新 XML 配表字段，动态调用 window.GmConsole.queryConfigList 拉取配表（禁止硬编码死配置行）。
-2. 参考 gm-console/panels/shop.html 标杆，包含：顶部中文业务反馈条、快捷造数/模块重置/跨天与白盒 KPI 状态看板、分业务子页签操作、以及 3~4 条高频边界/Bug 复现一键脚本（如余额不足拦截、重复提交幂等、上限+跨天恢复）。
-3. 严格兼容暗色/晴日浅灰/暖纸三套 CSS 变量主题，做好 IIFE 隔离与 __gmPanelCleanup 清理。
-4. 生成后运行 `./.ai-workspace/scripts/check-gm-panel.ps1 -PanelFile <panel_id>.html` 与 `Task Run -Profile gm-panel-check` 完成静态自检，并告诉我如何免重启热重载验收该页面。
+1. 先读取标准四段式填空骨架 .ai-workspace/templates/gm-panel-starter.html.txt（复杂玩法辅以参考 gm-console/panels/shop.html），禁止从零手搓简陋页面，完整清除全部 TODO_PANEL_* 占位符。
+2. 严格结合 .ai-workspace/specs/features/<FeatureName>/ 下的规格文档、真实 Handler/Module 源码与最新 XML 配表字段，先在顶部补全 <!-- @gm-panel-coverage ... --> 协议覆盖与边界复现对照清单，并分页调用 window.GmConsole.queryConfigList 拉取配表（禁止硬编码死配置行）。
+3. 包含完整四段式结构：顶部中文业务反馈条、快捷造数/快照/模块重置/跨天与白盒 KPI + <details> 状态看板、分业务子页签操作、以及 3~4 条高频边界/Bug 复现一键脚本（带 try/finally 快照还原）。
+4. 严格兼容暗色/晴日浅灰/暖纸三套 CSS 变量主题，做好 IIFE 隔离与 __gmPanelCleanup 清理。
+5. 生成后运行 `./.ai-workspace/scripts/check-gm-panel.ps1 -PanelFile <panel_id>.html -StrictCoverage` 与 `Task Run -Profile gm-panel-check` 完成结构门禁自检，并告诉我如何免重启热重载验收该页面。
 ```
 
 ### 模板 3：编写并执行「模块级双轨全量验收」（契约 + 100% 正式配表 + 真服集群）

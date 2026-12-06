@@ -265,19 +265,34 @@ function Test-ExpectedPanelVisible([string]$BaseUri, [hashtable]$Headers, [strin
         throw "LIVE_ACCEPTANCE_PANEL_API_FAILED: 查询 $panelsEndpoint 失败"
     }
     $missingPanels = [System.Collections.Generic.List[string]]::new()
+    $unreadablePanels = [System.Collections.Generic.List[string]]::new()
     $foundSummaries = [System.Collections.Generic.List[string]]::new()
     foreach ($panelFileName in $PanelFileNames) {
         $matched = @($resp.data | Where-Object { $_.file -eq $panelFileName -and $_.hasMetadata -eq $true })
         if ($matched.Count -eq 0) {
             $missingPanels.Add($panelFileName)
-        } else {
-            $foundSummaries.Add("$panelFileName ($($matched[0].title))")
+            continue
         }
+        $panelHtmlUri = "$BaseUri/gm-console/panels/$([Uri]::EscapeDataString($panelFileName))"
+        try {
+            $htmlResp = Invoke-WebRequest -Uri $panelHtmlUri -Method Get -Headers $Headers -TimeoutSec 15 -UseBasicParsing
+            if ([int]$htmlResp.StatusCode -ne 200 -or [string]::IsNullOrWhiteSpace([string]$htmlResp.Content) -or ([string]$htmlResp.Content -notmatch '@gm-panel')) {
+                $unreadablePanels.Add("$panelFileName (HTTP $([int]$htmlResp.StatusCode), 内容异常)")
+                continue
+            }
+        } catch {
+            $unreadablePanels.Add("$panelFileName ($($_.Exception.Message))")
+            continue
+        }
+        $foundSummaries.Add("$panelFileName ($($matched[0].title))")
     }
     if ($missingPanels.Count -gt 0) {
         throw "LIVE_ACCEPTANCE_PANEL_NOT_VISIBLE: 真实服已就绪但未扫描到业务测试页 [$($missingPanels -join ', ')]（请确认文件位于 gm-console/panels/ 且顶部包含合法 @gm-panel 元数据）。"
     }
-    Write-Host ">>> 业务测试页热加载可见性核验通过: $($foundSummaries -join '; ')" -ForegroundColor Green
+    if ($unreadablePanels.Count -gt 0) {
+        throw "LIVE_ACCEPTANCE_PANEL_CONTENT_UNREADABLE: 业务测试页目录可见但 GET /gm-console/panels/<file> 加载失败 [$($unreadablePanels -join '; ')]。"
+    }
+    Write-Host ">>> 业务测试页热加载可见性与 HTML 渲染接口核验通过: $($foundSummaries -join '; ')" -ForegroundColor Green
 }
 
 function Remove-OldRuntimeDirs([string]$RuntimeRoot, [string]$KeepPath, [int]$KeepCount = 5) {

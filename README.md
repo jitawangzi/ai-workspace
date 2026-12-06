@@ -13,6 +13,7 @@
 ├── context/       本服领域知识、编码规范、业务模式、排障手册与验证 Profile
 ├── skills/        本服自建 Skill 真源（由安装器投影至宿主 .agents/ 与 .claude/）
 ├── scripts/       本服工作区校验、JUnit 报告门禁、本地运行时与回归脚本
+├── templates/     本服标准资产骨架模板（如 GM 业务测试页四段式填空骨架）
 ├── workflows/     并行开发与发布恢复指南
 ├── specs/         独立规格与任务仓库（外层 Git 忽略，仅保存本服功能/平台资料）
 ├── commit.cmd     仅提交已手动暂存文件并推送

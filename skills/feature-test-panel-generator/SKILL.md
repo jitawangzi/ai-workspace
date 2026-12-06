@@ -38,7 +38,7 @@ description: 面向 QA 测试人员与开发复现 Bug 共用的“业务功能�
 
 ## 二、 四步标准生成流程（4-Step Generation SOP）
 
-### Step 1：三源业务梳理（Spec + 源码 + 配表）
+### Step 1：三源业务梳理 + 结构化对照清单（防漏协议、防漏边界）
 在动手写 HTML 前，先完整核实目标玩法的真实规则，严禁凭空猜测字段名或协议号：
 1. **读业务规格（如有）**：检索 `.ai-workspace/specs/features/<FeatureName>/01_server_rules.md` 与 `06_design_contract.md`，提炼测试人员关心的核心流程、限购/次数/冷却门槛、跨天/跨周重置规则与异常拦截场景（`BR-*` / `EX-*`）。
 2. **读真实服务端源码**：
@@ -47,20 +47,25 @@ description: 面向 QA 测试人员与开发复现 Bug 共用的“业务功能�
    - `*Module.java`：确认状态字段结构（供 `gm.inspect` 白盒渲染）以及 `gm.resetModule` 需要重置的模块类名清单（如 `ShopModule`、`MonthCardModule`、`CurrencyModule`）；
    - `game/.../gm/command/*Gm.java`：确认现成可用的 `@GmAction` 指令（如 `item.item`、`item.itemdel`、`player.init`、`player.super`、`player.newday`、`battle.zxgk` 等）。
 3. **读关联配表结构**：查看 `protocol/src/main/java/cn/game/protocol/generated/config/*Config.java` 与 `Asset.java`，确认精确表名与字段名（如 `Shop`、`ShopItem`、`PurchaseParameter`、`Asset.Vouchers = 100008`）。
+4. **强制产出结构化对照清单（写入 HTML 顶部 `<!-- @gm-panel-coverage ... -->`）**：
+   - **协议覆盖表**：逐条列出本玩法全部 `*Request_*` 协议 → 对应落在哪个业务子页签（缺一不可；极少数后台/内部跳过协议须显式注明理由）；
+   - **边界复现表**：从 `01_server_rules.md` 挑出至少 3 条高频 `EX-*` / `BR-*`（如非法参数/条件拦截、资源不足拦截、上限/幂等拦截 + 跨天恢复）→ 对应到第 4 段的一键复现按钮。
 
-### Step 2：设计 QA + Dev 双用页面结构
-每个业务功能测试页必须采用统一的“四段式”结构，既让测试人员无需懂协议号就能上手，又让开发能直接用来复现 Bug：
-1. **顶部反馈条**：用自然中文展示最近一次操作的业务结果（成功奖励摘要 / 失败错误码与中文释义）。
+### Step 2：模板优先（Template-First）构建 QA + Dev 双用四段式页面
+**严禁从零手搓简陋 CSS/HTML 单按钮页面！**必须先读取并复制标准填空骨架 `.ai-workspace/templates/gm-panel-starter.html.txt`（仓库根相对路径，所有投影目录通用），在此基础上替换全部 `TODO_PANEL_*` 占位符并填入真实业务子页签、配表字段与复现脚本（高阶完整标杆参考 `gm-console/panels/shop.html`）。
+
+每个业务功能测试页必须落地完整的“四段式”结构，既让测试人员无需懂协议号就能上手，又让开发能直接用来复现 Bug：
+1. **顶部反馈条**：用自然中文展示最近一次操作的业务结果（成功奖励摘要 / 失败错误码与中文释义，并配合 `GmConsole.toast(...)`）。
 2. **场景准备、造数与数据重置区**：
    - **快捷造数**：一键补齐该玩法高频货币/门票/材料/代金券（RMB 直购优先补 `Asset.Vouchers = 100008`），支持自定义资源 ID + 数量发放与扣除；
-   - **重置与跨周期**：一键重置本玩法关联的 `BasePlayerModule`（以及清空货币用于测不足拦截）、触发个人跨天 `player.newday` 或推进虚拟时钟 `time.offset`；
-   - **白盒状态看板**：用 KPI 卡片直观展示玩家当前关键数值/次数/激活状态，并附一个 `<details>` 折叠区展示原始 `gm.inspect` JSON 供开发核查字段。
+   - **重置与跨周期**：一键重置本玩法关联的 `BasePlayerModule`（以及清空货币用于测不足拦截）、触发个人跨天 `player.newday`、推进虚拟时钟 `time.offset` 与快照保存/回滚；
+   - **白盒状态看板**：用 KPI 卡片直观展示玩家当前关键数值/次数/激活状态，并附 `<details>` 折叠区展示原始 `gm.inspect` JSON 供开发核查字段。
 3. **分业务子页签（动态配表驱动，禁止硬编码死配置行）**：
-   - 通过 `window.GmConsole.queryConfigList(tableName)` 动态拉取真实配置表数据渲染下拉框或表格；
-   - 每行操作提供「业务执行按钮」+「一键补齐本条所需消耗」+（按需）「境界/限购边界触发按钮」；
+   - 通过 `window.GmConsole.queryConfigList(tableName)` / `queryConfigGet(...)` 动态拉取真实配置表数据渲染下拉框或表格（极少数纯内存无静态配表玩法须在 `@gm-panel` 显式声明 `"noStaticConfig": true`）；
+   - 按 Step 1 的「协议覆盖表」落齐所有业务子页签，每行操作提供「业务执行按钮」+「一键补齐本条所需消耗」+（按需）「境界/限购边界触发按钮」；
    - 页面按钮全部使用策划/QA 业务术语，不要只写冷冰冰的协议名。
-4. **一键边界与 Bug 复现脚本区（推荐）**：
-   - 将该玩法最易出 Bug 的 3~4 条高频场景（如：余额不足拦截、重复请求幂等防刷、上限拦截 + 跨天恢复、快照保存与回滚对比）封装为“▶ 运行此场景”按钮；
+4. **一键边界与 Bug 复现脚本区（业务页必填，至少 2~4 条）**：
+   - 复用骨架中的 `executeRepro(...)` 步骤执行器，将 Step 1 对照清单中的高频边界（如：非法参数拦截、余额不足拦截、重复请求幂等防刷、上限拦截 + 跨天恢复与快照还原）封装为带 `data-repro-scenario="EX-01"` 的“▶ 运行此场景”按钮；
    - 每一步都走 `window.GmConsole.invokeProto(...)`，自动进入宿主底部「🔧 开发者诊断抽屉」，开发展开即可看原始 Request/Response/Push/Trace/Diff 并复制 cURL！
 
 ### Step 3：严格遵守页面实现与主题规范
@@ -91,10 +96,10 @@ description: 面向 QA 测试人员与开发复现 Bug 共用的“业务功能�
 5. **只读自省防误伤**：
    - 调用 `GmConsole.inspectPlayer([...])` 时确保模块类名真实存在，或准备回退调用，避免单个可选模块名不匹配导致整页空白。
 
-### Step 4：生成后自检闭环
-1. **统一静态自检脚本（推荐）**：运行封装脚本一次性完成文件名正则、`@gm-panel` JSON 解析、Node `vm.Script` 全部 `<script>` 块语法检查与三主题硬编码色值检查（同时已纳入 SOP 验证 Profile `gm-panel-check`）：
+### Step 4：生成后结构门禁自检闭环
+1. **统一静态与结构门禁脚本（必填）**：运行封装脚本一次性完成文件名正则、`@gm-panel` 元数据与中文 `category` 白名单（`核心玩法` / `养成系统` / `运营活动` / `跨服玩法` / `通用工具`）、模板占位符残留拦截、**业务页四段式结构与能力契约**（剥离注释后的有效行数 ≥ 150、动态读表、≥ 1 处 `invokeProto` + ≥ 2 个不同 `*Request_*` 协议、`inspectPlayer` + `<details>`、≥ 2 类造数/重置/跨天/快照能力、子页签与表格/选择器、≥ 2 个边界复现场景、IIFE/`escapeHtml`/`onPlayerChange`/`__gmPanelCleanup`）、**`@gm-panel-coverage` 声明与 `<script>` 实现交叉核验**（未标 `SKIP:` 的协议必须真正在脚本中引用）、Node `vm.Script` 语法与三主题色值检查。`verification-commands.json` 的 `gm-panel-check` 已默认启用 `-StrictCoverage`：
    ```powershell
-   pwsh -NoProfile -File ./.ai-workspace/scripts/check-gm-panel.ps1 -PanelFile <panel-id>.html
+   pwsh -NoProfile -File ./.ai-workspace/scripts/check-gm-panel.ps1 -PanelFile <panel-id>.html -StrictCoverage
    ```
    全盘留证可执行：`Task -Operation Run ... -Profile gm-panel-check`。
 2. **元数据与热重载校验**：非生产环境运行 `GameServer` 时，在「🧪 业务测试台」点「♻️ 刷新目录」即可免重启看到新卡片；若配合 `run-live-module-acceptance.ps1`，也可传入 `-ExpectedPanelFile <panel-id>.html` 由脚本自动核验真服 `/gm-console/api/panels` 已识别该测试页（有浏览器工具/配合 `/browser` 时可进一步点测页面与控制台零报错）。
@@ -134,7 +139,8 @@ description: 面向 QA 测试人员与开发复现 Bug 共用的“业务功能�
 
 ---
 
-## 四、 黄金标杆参考
+## 四、 标准骨架与黄金标杆参考
 
-生成任何新玩法测试页前，优先参考首个完整标杆实现：
-- **[gm-console/panels/shop.html](../../../gm-console/panels/shop.html)**：完整示范了 `@gm-panel` 元数据、三套主题适配、顶部造数/重置/跨天与白盒 KPI 看板、多业务子页签动态读表、RMB 代金券自动补齐、以及 QA/Dev 共用的一键边界复现脚本。
+生成任何新玩法测试页前，按“先骨架、后标杆”顺序参考（均以仓库根目录为基准）：
+- **标准填空骨架（必选起点）**：`.ai-workspace/templates/gm-panel-starter.html.txt` — 预置 `@gm-panel` 元数据、`@gm-panel-coverage` 协议与边界对照清单、三套主题语义 CSS、四段式结构、`loadTableRows` 分页读表、`runGmAction` 错误校验、通用 `executeRepro(...)`（含 `try/finally` 快照还原）与 `__gmPanelCleanup` 生命周期清理，复制后替换全部 `TODO_PANEL_*` 即可快速达到高质量底线。
+- **高阶黄金标杆**：`gm-console/panels/shop.html` — 完整示范多子页签动态读表、RMB 代金券自动补齐、黑市/限购/月卡/宝箱等复杂复合玩法的 QA/Dev 共用测试台写法。

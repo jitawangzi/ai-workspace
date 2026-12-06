@@ -36,11 +36,11 @@ mvn -B '-DskipTests' test-compile
 | `java-unit-smoke` | test | `core` 的 `TagManagerTest`（附 [目标清单](test-suites/java-unit-smoke.json)） |
 | `java-tests` | test | reactor 全量 Maven 测试（运行前审查环境依赖，不默认用于每次任务） |
 | `workspace-syntax` | compile | 本工作区脚本 PowerShell 解析、JSON 与 Profile Schema 校验 |
-| `workspace-script-tests` | test | 临时 Git 仓库同步行为与真实 Java classpath 加载回归 |
+| `workspace-script-tests` | test | 临时 Git 仓库同步行为、真实 Java classpath 加载及 `gm-panel-check` 结构门禁正反例回归 |
 | `workspace-contract` | test | 目录、文档链接、知识完备性、项目适配与安装投影一致性 |
 | `sop-tests` | test | 自动发现引擎全部测试套件（混合 VCS 回归需 `svn`/`svnadmin`） |
 | `module-acceptance-platform` | test | 进程内模块双轨验收引擎（`CONTRACT` + `MATRIX_SCAN`）与已注册模块套件回归 |
-| `gm-panel-check` | test | 静态校验 `gm-console/panels/*.html` 文件名、元数据 JSON、JS 语法与三主题适配 |
+| `gm-panel-check` | test | 静态校验 `gm-console/panels/*.html` 文件名、元数据与分类白名单、业务页四段式结构、`@gm-panel-coverage` 声明与实现交叉核验（`-StrictCoverage`）、JS 语法与三主题色值 |
 | `state-integrity` | test | `game` 模块保存快照、保存顺序、风险恢复与支付幂等四组测试 |
 | `payment-trial-tools` | test | 正式反证工具的退出、超时、清理与报告判定回归（不连业务服务） |
 | `first-charge-calibration` | test | 在线首充分支的替身与正式买入契约校准 |

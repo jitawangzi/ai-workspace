@@ -36,14 +36,22 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
 2. 判定模块**是否涉及跨服链路**（如 `CrossServer` RPC / 跨服实体托管），明确本次真服验证所需服务器拓扑（`GameServer`、`LoginServer` 及按需 `CrossServer`）。
 3. 核查本地基础设施状态（`MySQL` / `Redis` / `ZooKeeper` / `Apollo` 是否可用）及当前 SOP 任务身份与档位（子会话委派需注意**第三节**纪律）。
 
-### Stage 1：业务功能测试台生成与静态自检（调用步骤 3）
+### Stage 1：业务功能测试台生成与结构门禁自检（调用步骤 3）
 
 严格遵循 [feature-test-panel-generator](../feature-test-panel-generator/SKILL.md) 规范，产出供 QA 点测与 Dev 复现 Bug 共用的独立热重载网页：
-1. 在仓库根目录生成或更新 `gm-console/panels/<panel-id>.html`（与 `GmConsolePanelLoader.DEFAULT_PANELS_DIR = "gm-console/panels"` 一致；按 `1 玩法/子系统 = 1 独立页` 解耦，标杆为 `gm-console/panels/shop.html`，切勿放到 `game/src/main/resources/`）。
-2. 顶部前 8KB 必须声明合法 `<!-- @gm-panel { ... } -->` 元数据；页面必须动态调用 `window.GmConsole.queryConfigList` 拉取最新配置（严禁硬编码配表行），包含顶部中文业务反馈条、快捷造数/模块重置/跨天、白盒状态看板，以及核心高频边界/Bug 复现脚本入口。
-3. 执行本页快速静态自检（避免在此阶段提前登记 `Task Run -Profile gm-panel-check`，因为 Stage 2 写 Java 测试后会立即触发 `T4_REQUIRED_BATCH_STALE`；正式 SOP `gm-panel-check` 留证统一放在 Stage 4 定稿后执行）：
+1. **干净子上下文隔离生成（防长会话末尾质量退化）**：在原生 `T4` 长会话中（已完成开发、单测与多轮审计后），**优先通过独立子会话 / 子 Agent 在干净上下文中执行 Stage 1**（遵循第三节委派纪律：子会话 `Task Join`，父会话 `Task Delegate` 仅授权 `gm-console/panels/<panel-id>.html`），且只向其喂入 4 份精准最小输入，避免被前序冗长编译/调试历史稀释注意力：
+   - `.ai-workspace/specs/features/<FeatureName>/01_server_rules.md`（提取 `BR-*` / `EX-*` 规则）；
+   - 目标 `*Msg.proto` + `*Handler.java` + `*Module.java`（提取全部 `Request` 协议名、错误码与白盒模块类名）；
+   - 标准四段式填空骨架 `.ai-workspace/templates/gm-panel-starter.html.txt`（复杂玩法辅以参考 `gm-console/panels/shop.html`）；
+   - 静态结构门禁命令 `check-gm-panel.ps1 -PanelFile <panel-id>.html -StrictCoverage`。
+   （若当前环境无法派生独立子会话而在主会话执行，同样必须先逐一读取上述 4 份输入并基于骨架填空，严禁凭记忆手搓简陋单按钮页面。）
+2. **模板优先与结构化对照清单**：在仓库根目录生成或更新 `gm-console/panels/<panel-id>.html`（与 `GmConsolePanelLoader.DEFAULT_PANELS_DIR = "gm-console/panels"` 一致；按 `1 玩法/子系统 = 1 独立页` 解耦，切勿放到 `game/src/main/resources/`）：
+   - 顶部前 8KB 必须声明合法 `<!-- @gm-panel { ... } -->` 元数据（`category` 使用中文白名单枚举，`id` 与文件名主干一致，`modules` 非空）；
+   - 紧随其后补全 `<!-- @gm-panel-coverage ... -->` **协议覆盖对照表**（列全所有 `Request` 协议与对应子页签）与 **边界复现对照表**（至少 3 条 `EX-*` / `BR-*`）；
+   - 完整保留四段式结构（顶部反馈条、造数/重置/跨天与白盒 KPI + `<details>` 看板、动态 `queryConfigList`/`queryConfigGet` 驱动多子页签、≥2 个一键边界复现脚本），清除全部 `TODO_PANEL_*` 占位符。
+3. **执行本页结构门禁自检（带 `-StrictCoverage`）**：避免在此阶段提前登记 `Task Run -Profile gm-panel-check`（因为 Stage 2 写 Java 测试后会立即触发 `T4_REQUIRED_BATCH_STALE`；正式 SOP `gm-panel-check` 留证统一放在 Stage 4 定稿后执行），但必须先跑绿本页硬门禁后再进入 Stage 2：
    ```powershell
-   pwsh -NoProfile -File ./.ai-workspace/scripts/check-gm-panel.ps1 -PanelFile <panel-id>.html
+   pwsh -NoProfile -File ./.ai-workspace/scripts/check-gm-panel.ps1 -PanelFile <panel-id>.html -StrictCoverage
    ```
 4. **可选浏览器端到端冒烟（有浏览器工具或用户配合 `/browser` 时）**：真服启动后访问 `http://127.0.0.1:18080/gm-console`，切至该业务测试页并测试核心造数与主链路按钮，确认页面渲染正常、接口响应无参数错且浏览器控制台零 `console.error`（无可用浏览器能力时在报告中如实注明“浏览器交互冒烟未运行”，不作伪造）。
 

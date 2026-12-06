@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # 用隔离 Git 仓库和真实 Java 类加载验证同步脚本及客户端 classpath，不启动游戏服务。
 $ErrorActionPreference='Stop'
 $hostRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -45,7 +45,8 @@ try {
     $parseTokens=$null; $parseErrors=$null
     $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $hostRoot 'run_client.ps1'),[ref]$parseTokens,[ref]$parseErrors)
     Assert ($parseErrors.Count -eq 0) 'Client script parse failed'
-    $assignments=@($ast.FindAll({param($node) $node -is [Management.Automation.Language.AssignmentStatementAst] -and $node.Left -is [Management.Automation.Language.VariableExpressionAst] -and $node.Left.VariablePath.UserPath -eq 'ClassPath'},$true))
+    $assignments=@($ast.FindAll({param($node) $node -is [Management.Automation.Language.AssignmentStatementAst] -and $node.Left -is [Management.Automation.Language.VariableExpressionAst] -and $node.Left.VariablePath.UserPath -eq 'ClassPath' -and $node.Parent.Parent -isnot [Management.Automation.Language.IfStatementAst]},$true))
+    Assert ($assignments.Count -gt 0) 'Default ClassPath assignment not found in run_client.ps1'
     $TargetDir='simulationclient\target'
     $ClassPath=''
     foreach($assignment in $assignments) { . ([scriptblock]::Create($assignment.Extent.Text)) }
@@ -64,7 +65,11 @@ try {
     Push-Location $fixture
     try { $loaded=& java -cp $ClassPath ClasspathProbe; Assert ($LASTEXITCODE -eq 0 -and $loaded -eq 'CURRENT_UTIL') 'Client would load stale util bytecode' }
     finally { Pop-Location }
-    Write-Output 'PASS: staged-only commit/push, dirty pull rejection, clean fast-forward and current util bytecode priority'
+
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'gm-panel-check.tests.ps1')
+    Assert ($LASTEXITCODE -eq 0) 'gm-panel-check regression tests failed'
+
+    Write-Output 'PASS: staged-only commit/push, dirty pull rejection, clean fast-forward, current util bytecode priority and gm-panel-check regressions'
 } finally {
     $physical=Resolve-PhysicalPathIdentity $fixture
     $temp=(Resolve-PhysicalPathIdentity ([IO.Path]::GetTempPath())).TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar

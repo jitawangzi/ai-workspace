@@ -1,0 +1,675 @@
+<!-- @gm-panel
+{
+  "id": "TODO_PANEL_ID",
+  "title": "TODO_PANEL_TITLE",
+  "category": "核心玩法",
+  "audience": ["QA", "DEV"],
+  "modules": ["TODO_PANEL_MODULE_KEY", "TODO_PANEL_MODULE_HEX"],
+  "tags": ["TODO_PANEL_TAG_1", "TODO_PANEL_TAG_2"],
+  "order": 50,
+  "summary": "面向 QA 功能测试与开发 Bug 复现的 TODO_PANEL_TITLE：支持分页动态读表、快捷造数/重置/跨天/快照、白盒状态看板与边界复现脚本。"
+}
+-->
+<!-- @gm-panel-coverage
+协议覆盖对照表（生成前必须核对 *Msg.proto 补全所有 Request 协议；仅跳过后台内部协议可加 SKIP: 理由）：
+- TODO_PANEL_REQ_INFO_NAME       -> Tab 1（核心概览与主链路）
+- TODO_PANEL_REQ_ACTION_NAME     -> Tab 2（配表驱动业务操作）
+- TODO_PANEL_REQ_EXTRA_NAME      -> Tab 3（辅助/榜单/记录查询）
+
+边界与 Bug 复现对照表（从 01_server_rules.md 提炼至少 3 条 EX-*/BR-*）：
+- EX-01: 非法参数 / 条件不满足拦截 -> runScenarioEx01
+- BR-01: 资源不足拦截与状态不变验证 -> runScenarioBr01
+- EX-02: 上限/幂等拦截 + 跨天/快照还原 -> runScenarioEx02
+-->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>TODO_PANEL_TITLE</title>
+  <style>
+    .fp-qa { display: flex; flex-direction: column; gap: 14px; color: var(--text-main); }
+    .fp-box {
+      background: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 14px 16px;
+    }
+    .fp-box-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 0.96rem;
+      color: var(--primary);
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border-color);
+    }
+    .fp-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .fp-banner {
+      padding: 9px 12px;
+      border-radius: 6px;
+      font-size: 0.83rem;
+      border: 1px solid var(--border-color);
+      background: var(--surface-subtle);
+      color: var(--text-main);
+    }
+    .fp-banner.ok { border-color: var(--success); background: var(--acceptance-bg); color: var(--success-text); }
+    .fp-banner.err { border-color: var(--danger-border); background: var(--danger-soft-bg); color: var(--danger-text); }
+    .fp-banner.warn { border-color: var(--warning-border); background: var(--warning-soft-bg); color: var(--warning-text); }
+    .fp-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+      gap: 10px;
+    }
+    .fp-kpi {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 8px 10px;
+    }
+    .fp-kpi-label { font-size: 0.74rem; color: var(--text-muted); margin-bottom: 2px; }
+    .fp-kpi-val { font-size: 0.96rem; font-weight: 700; color: var(--text-main); word-break: break-word; }
+    .fp-subtabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+    }
+    .fp-subtab {
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border-color);
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .fp-subtab.active {
+      background: var(--primary);
+      color: var(--primary-contrast);
+      border-color: var(--primary);
+    }
+    .fp-tab-pane { display: none; }
+    .fp-tab-pane.active { display: block; }
+    .fp-table-wrap { overflow-x: auto; max-height: 440px; border: 1px solid var(--border-color); border-radius: 6px; }
+    .fp-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    .fp-table th {
+      position: sticky;
+      top: 0;
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border-color);
+      white-space: nowrap;
+    }
+    .fp-table td {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--row-border);
+      vertical-align: middle;
+    }
+    .fp-table tr:hover td { background: var(--surface-subtle); }
+    .fp-input {
+      background: var(--surface-subtle);
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      border-radius: 5px;
+      padding: 5px 8px;
+      font-size: 0.82rem;
+    }
+    .fp-btn-sm { padding: 4px 8px; font-size: 0.76rem; }
+    .fp-tag {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      border: 1px solid var(--border-color);
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+    }
+    .fp-tag-ok { background: var(--acceptance-bg); color: var(--success-text); border-color: var(--success); }
+    .fp-tag-warn { background: var(--warning-soft-bg); color: var(--warning-text); border-color: var(--warning-border); }
+    .fp-tag-err { background: var(--danger-soft-bg); color: var(--danger-text); border-color: var(--danger-border); }
+    .fp-code {
+      margin: 8px 0 0;
+      padding: 10px 12px;
+      border-radius: 6px;
+      background: var(--code-bg);
+      color: var(--code-text);
+      border: 1px solid var(--border-color);
+      font-family: Consolas, Menlo, monospace;
+      font-size: 0.78rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 280px;
+      overflow: auto;
+    }
+    .fp-muted { font-size: 0.8rem; color: var(--text-muted); }
+  </style>
+</head>
+<body>
+  <div class="fp-qa" id="fpQaRoot">
+    <!-- ==================== 1. 顶部自然中文业务反馈条 ==================== -->
+    <div id="fpLastBanner" class="fp-banner">
+      💡 请先在上方选择在线调试玩家（或点击「➕ 测试登录」），然后点击 <b>「🔄 同步配置与状态」</b> 开始测试。所有协议与 GM 流水将自动记入底部「🔧 开发者诊断抽屉」。
+    </div>
+
+    <!-- ==================== 2. 场景准备、造数重置与白盒看板 ==================== -->
+    <div class="fp-box">
+      <div class="fp-box-title">
+        <span>🛠️ 场景准备、快捷造数与状态重置</span>
+        <div class="fp-row">
+          <button class="btn fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.refreshAll()">🔄 同步配置与状态</button>
+          <button class="btn btn-secondary fp-btn-sm" onclick="window.GmConsole && window.GmConsole.openModuleWorkbench('TODO_PANEL_MODULE_HEX')">🔌 协议工作台</button>
+          <button class="btn btn-secondary fp-btn-sm" onclick="window.GmConsole && window.GmConsole.toggleDiagnosticsDrawer(true)">🔧 诊断抽屉</button>
+        </div>
+      </div>
+
+      <div class="fp-row" style="margin-bottom: 10px;">
+        <button class="btn fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.provisionCoreResources()">💰 一键补核心资源</button>
+        <button class="btn btn-secondary fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.unlockPrerequisites()">🔓 解锁前置功能</button>
+        <button class="btn btn-secondary fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.triggerNewDay()">🌅 触发个人跨天</button>
+        <button class="btn btn-secondary fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.advanceClock('+1d')">⏩ 虚拟时钟 +1天</button>
+        <button class="btn btn-secondary fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.saveBaselineSnapshot()">💾 保存快照</button>
+        <button class="btn btn-secondary fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.restoreBaselineSnapshot()">↩️ 回滚快照</button>
+        <button class="btn btn-danger fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.resetFeatureModules()">♻️ 重置玩法模块</button>
+      </div>
+
+      <div class="fp-row" style="margin-bottom: 12px;">
+        <span class="fp-muted">自定义资源：</span>
+        <input id="fpCustomResId" class="fp-input" type="number" value="100001" style="width: 110px;" placeholder="资源ID">
+        <input id="fpCustomResCount" class="fp-input" type="number" value="10000" style="width: 110px;" placeholder="数量">
+        <button class="btn btn-secondary fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.adjustCustomResource('add')">➕ 发放</button>
+        <button class="btn btn-secondary fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.adjustCustomResource('del')">➖ 扣除</button>
+      </div>
+
+      <div id="fpKpiGrid" class="fp-kpi-grid">
+        <div class="fp-kpi"><div class="fp-kpi-label">当前调试玩家</div><div class="fp-kpi-val" id="fpKpiPlayer">-</div></div>
+        <div class="fp-kpi"><div class="fp-kpi-label">已加载配表条数</div><div class="fp-kpi-val" id="fpKpiConfigCount">0</div></div>
+        <div class="fp-kpi"><div class="fp-kpi-label">核心状态指标 A</div><div class="fp-kpi-val" id="fpKpiMetricA">-</div></div>
+        <div class="fp-kpi"><div class="fp-kpi-label">核心状态指标 B</div><div class="fp-kpi-val" id="fpKpiMetricB">-</div></div>
+      </div>
+
+      <details style="margin-top: 10px;">
+        <summary class="fp-muted" style="cursor: pointer;">🔍 展开白盒模块原始 JSON（gm.inspect）</summary>
+        <pre id="fpRawInspect" class="fp-code">尚未同步玩家状态。</pre>
+      </details>
+    </div>
+
+    <!-- ==================== 3. 分业务子页签（动态配表驱动） ==================== -->
+    <div class="fp-box">
+      <div class="fp-box-title">
+        <span>🎮 核心业务功能测试区</span>
+        <div class="fp-row">
+          <label class="fp-muted" for="fpConfigFilter">配表筛选：</label>
+          <select id="fpConfigFilter" class="fp-input" onchange="window.TODO_PANEL_NAMESPACE.renderConfigTable()">
+            <option value="">全部配置项</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="fp-subtabs" id="fpSubtabs">
+        <button class="fp-subtab active" data-tab="overview" onclick="window.TODO_PANEL_NAMESPACE.switchTab('overview')">📋 概览与主协议</button>
+        <button class="fp-subtab" data-tab="config" onclick="window.TODO_PANEL_NAMESPACE.switchTab('config')">📦 配表驱动业务操作</button>
+        <button class="fp-subtab" data-tab="records" onclick="window.TODO_PANEL_NAMESPACE.switchTab('records')">📊 辅助/记录/榜单</button>
+      </div>
+
+      <!-- Tab 1: 概览与主协议 -->
+      <div id="fpTab-overview" class="fp-tab-pane active">
+        <div class="fp-row" style="margin-bottom: 10px;">
+          <button class="btn fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.loadInfo()">🔄 拉取玩法主信息</button>
+          <!-- TODO_PANEL_TAB1_BUTTONS: 按协议覆盖表补充主链路操作按钮 -->
+        </div>
+        <pre id="fpInfoOutput" class="fp-code">点击「拉取玩法主信息」查看当前服务端返回。</pre>
+      </div>
+
+      <!-- Tab 2: 配表驱动业务操作 -->
+      <div id="fpTab-config" class="fp-tab-pane">
+        <div class="fp-table-wrap">
+          <table class="fp-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>名称 / 说明</th>
+                <th>关键配置参数</th>
+                <th>业务操作</th>
+              </tr>
+            </thead>
+            <tbody id="fpConfigTbody">
+              <tr><td colspan="4" class="fp-muted">尚未加载配置表，请点击顶部「🔄 同步配置与状态」。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 3: 辅助 / 记录 / 榜单 -->
+      <div id="fpTab-records" class="fp-tab-pane">
+        <div class="fp-row" style="margin-bottom: 10px;">
+          <button class="btn fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.loadExtraRecords()">📑 查询辅助记录/榜单</button>
+        </div>
+        <pre id="fpRecordsOutput" class="fp-code">点击上方按钮查询辅助记录或榜单数据。</pre>
+      </div>
+    </div>
+
+    <!-- ==================== 4. 一键边界与 Bug 复现脚本区 ==================== -->
+    <div class="fp-box">
+      <div class="fp-box-title">
+        <span>🧪 一键边界与 Bug 复现脚本（QA / DEV 共用）</span>
+        <span class="fp-muted">所有步骤走真实协议并自动记录于底部诊断抽屉</span>
+      </div>
+      <div class="fp-row" style="margin-bottom: 10px;">
+        <button class="btn btn-secondary fp-btn-sm" data-repro-scenario="EX-01" onclick="window.TODO_PANEL_NAMESPACE.runScenarioEx01()">▶ EX-01 非法参数拦截</button>
+        <button class="btn btn-secondary fp-btn-sm" data-repro-scenario="BR-01" onclick="window.TODO_PANEL_NAMESPACE.runScenarioBr01()">▶ BR-01 资源不足拦截</button>
+        <button class="btn btn-secondary fp-btn-sm" data-repro-scenario="EX-02" onclick="window.TODO_PANEL_NAMESPACE.runScenarioEx02()">▶ EX-02 上限拦截+跨天还原</button>
+      </div>
+      <pre id="fpScenarioOutput" class="fp-code">点击上方任意场景按钮执行自动化复现脚本并查看逐步日志。</pre>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const CONFIG_TABLE = 'TODO_PANEL_CONFIG_TABLE';
+      const PRIMARY_MODULE_CLASS = 'TODO_PANEL_MODULE_CLASS';
+      const INSPECT_MODULES = [PRIMARY_MODULE_CLASS, 'CurrencyModule'];
+      const RESET_MODULES = PRIMARY_MODULE_CLASS;
+      const SNAPSHOT_KEY = 'TODO_PANEL_ID_baseline';
+
+      const state = {
+        configs: [],
+        lastInfo: null,
+        inspectModules: null
+      };
+
+      function esc(v) {
+        return window.GmConsole ? window.GmConsole.escapeHtml(String(v == null ? '' : v)) : String(v == null ? '' : v);
+      }
+
+      function setBanner(msg, level) {
+        const el = document.getElementById('fpLastBanner');
+        if (!el) return;
+        el.className = 'fp-banner' + (level ? (' ' + level) : '');
+        el.innerHTML = msg;
+        if (window.GmConsole && level) {
+          window.GmConsole.toast(el.textContent, level === 'err' ? 'error' : level);
+        }
+      }
+
+      function isProtoOk(res) {
+        return !!(res && res.ok && Number(res.errorCode || 0) === 0);
+      }
+
+      function extractPayload(res) {
+        if (!res) return {};
+        if (res.response && typeof res.response.payload === 'object' && res.response.payload !== null) {
+          return res.response.payload;
+        }
+        if (res.response && typeof res.response === 'object') {
+          return res.response;
+        }
+        return {};
+      }
+
+      function formatGmError(res) {
+        if (!res) return '无返回响应';
+        const parts = [];
+        if (res.errorCode != null && Number(res.errorCode) !== 0) parts.push(`code=${res.errorCode}`);
+        if (res.errorName) parts.push(res.errorName);
+        if (res.errorDesc || res.message || res.summary) parts.push(res.errorDesc || res.message || res.summary);
+        return parts.join(' ') || '未知错误';
+      }
+
+      function formatProtoSummary(actionLabel, res) {
+        if (isProtoOk(res)) {
+          return `✅ <b>${esc(actionLabel)}</b> 成功（code=0）`;
+        }
+        return `❌ <b>${esc(actionLabel)}</b> 失败：${esc(formatGmError(res))}`;
+      }
+
+      async function runGmAction(label, promiseOrFn, okDetail) {
+        try {
+          const res = typeof promiseOrFn === 'function' ? await promiseOrFn() : await promiseOrFn;
+          if (res && res.ok) {
+            setBanner(`✅ <b>${esc(label)}</b> 成功${okDetail ? ('：' + okDetail) : ''}`, 'ok');
+            return res;
+          }
+          setBanner(`❌ <b>${esc(label)}</b> 失败：${esc(formatGmError(res))}`, 'err');
+          return res;
+        } catch (err) {
+          setBanner(`❌ <b>${esc(label)}</b> 异常：${esc(err?.message || err)}`, 'err');
+          return null;
+        }
+      }
+
+      async function loadTableRows(tableName) {
+        const allRows = [];
+        if (!window.GmConsole) return allRows;
+        for (let page = 1; page <= 20; page++) {
+          const res = await window.GmConsole.queryConfigList(tableName, { page, pageSize: 200 });
+          if (!res || !res.ok || !res.data || !Array.isArray(res.data.rows)) {
+            if (page === 1) {
+              throw new Error(`加载配表 ${tableName} 失败: ${formatGmError(res)}`);
+            }
+            break;
+          }
+          allRows.push(...res.data.rows);
+          const totalPages = Number(res.data.totalPages || 1);
+          if (page >= totalPages) break;
+        }
+        return allRows;
+      }
+
+      function populateConfigFilterOptions(rows) {
+        const sel = document.getElementById('fpConfigFilter');
+        if (!sel) return;
+        const prev = sel.value;
+        const groups = Array.from(new Set(
+          rows
+            .map(r => r.Type ?? r.type ?? r.Group ?? r.group ?? r.Category ?? r.category)
+            .filter(v => v !== undefined && v !== null && String(v).trim() !== '')
+            .map(v => String(v))
+        ));
+        sel.innerHTML = '<option value="">全部配置项 (' + rows.length + ')</option>' +
+          groups.map(g => `<option value="${esc(g)}">分组 ${esc(g)}</option>`).join('');
+        if (groups.includes(prev)) sel.value = prev;
+      }
+
+      async function executeRepro(title, runnerFn, opts) {
+        if (!window.GmConsole) return;
+        try { window.GmConsole.requirePlayerId(); } catch (e) { return; }
+        const logs = [`▶ [${title}] 开始执行...`];
+        const out = document.getElementById('fpScenarioOutput');
+        const log = (line) => {
+          logs.push(line);
+          if (out) out.textContent = logs.join('\n');
+        };
+        const snapName = opts && opts.withSnapshot ? (SNAPSHOT_KEY + '_' + (opts.snapshotTag || 'tmp')) : null;
+        let snapshotSaved = false;
+        try {
+          if (snapName) {
+            const snapRes = await window.GmConsole.saveSnapshot(snapName);
+            if (!snapRes || !snapRes.ok) {
+              log(`⚠️ 保存临时快照 ${snapName} 失败: ${formatGmError(snapRes)}，中止本场景避免污染玩家状态。`);
+              setBanner(`❌ 复现场景 <b>${esc(title)}</b> 无法保存快照：${esc(formatGmError(snapRes))}`, 'err');
+              return;
+            }
+            snapshotSaved = true;
+            log(`0. 已保存临时快照 ${snapName}`);
+          }
+          await runnerFn(log);
+        } catch (err) {
+          log(`💥 执行异常: ${err?.message || err}`);
+          setBanner(`❌ 复现场景 <b>${esc(title)}</b> 异常: ${esc(err?.message || err)}`, 'err');
+        } finally {
+          if (snapshotSaved) {
+            try {
+              const restoreRes = await window.GmConsole.restoreSnapshot(snapName);
+              log(restoreRes && restoreRes.ok
+                ? `↩️ 已自动回滚临时快照 ${snapName}（现场已还原）`
+                : `⚠️ 回滚快照 ${snapName} 失败: ${formatGmError(restoreRes)}`);
+            } catch (re) {
+              log(`⚠️ 回滚快照 ${snapName} 异常: ${re?.message || re}`);
+            }
+          }
+          await inspectPlayerState();
+        }
+      }
+
+      async function loadConfigs() {
+        if (!window.GmConsole) return;
+        const rows = await loadTableRows(CONFIG_TABLE);
+        state.configs = rows;
+        const cntEl = document.getElementById('fpKpiConfigCount');
+        if (cntEl) cntEl.textContent = String(state.configs.length);
+        populateConfigFilterOptions(state.configs);
+        window.TODO_PANEL_NAMESPACE.renderConfigTable();
+      }
+
+      async function inspectPlayerState() {
+        if (!window.GmConsole) return null;
+        const pid = window.GmConsole.getSelectedPlayerId();
+        const pidEl = document.getElementById('fpKpiPlayer');
+        if (pidEl) pidEl.textContent = pid ? String(pid) : '未选中';
+        if (!pid) return null;
+        let res = await window.GmConsole.inspectPlayer(INSPECT_MODULES, pid);
+        if (!res || !res.ok) {
+          res = await window.GmConsole.inspectPlayer(['CurrencyModule'], pid);
+        }
+        const rawEl = document.getElementById('fpRawInspect');
+        if (res && res.ok && res.data && res.data.modules) {
+          state.inspectModules = res.data.modules;
+          if (rawEl) rawEl.textContent = JSON.stringify(state.inspectModules, null, 2);
+          // TODO_PANEL_UPDATE_KPIS: 从 state.inspectModules[PRIMARY_MODULE_CLASS] 更新 #fpKpiMetricA / #fpKpiMetricB
+          return state.inspectModules;
+        }
+        if (rawEl) rawEl.textContent = `白盒自省失败: ${formatGmError(res)}`;
+        return null;
+      }
+
+      window.TODO_PANEL_NAMESPACE = {
+        switchTab: function (tabKey) {
+          document.querySelectorAll('#fpSubtabs .fp-subtab').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-tab') === tabKey);
+          });
+          document.querySelectorAll('#fpQaRoot .fp-tab-pane').forEach(pane => {
+            pane.classList.toggle('active', pane.id === ('fpTab-' + tabKey));
+          });
+        },
+
+        refreshAll: async function () {
+          try {
+            await loadConfigs();
+            if (window.GmConsole && window.GmConsole.getSelectedPlayerId()) {
+              const infoRes = await this.loadInfo({ silent: true });
+              await inspectPlayerState();
+              if (isProtoOk(infoRes)) {
+                setBanner(`✅ 已同步配表 <b>${esc(CONFIG_TABLE)}</b> (${state.configs.length} 条) 与玩家白盒状态。`, 'ok');
+              }
+            } else {
+              setBanner(`ℹ️ 已加载配表 <b>${esc(CONFIG_TABLE)}</b> (${state.configs.length} 条)；请在顶部选择在线玩家后再同步业务状态。`, 'warn');
+            }
+          } catch (err) {
+            setBanner(`❌ 同步失败：${esc(err?.message || err)}`, 'err');
+          }
+        },
+
+        renderConfigTable: function () {
+          const tbody = document.getElementById('fpConfigTbody');
+          if (!tbody) return;
+          const filterVal = (document.getElementById('fpConfigFilter')?.value || '').trim();
+          const rows = state.configs.filter(row => {
+            if (!filterVal) return true;
+            const g = row.Type ?? row.type ?? row.Group ?? row.group ?? row.Category ?? row.category ?? '';
+            return String(g) === filterVal;
+          });
+          if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="4" class="fp-muted">暂无匹配的配表条目。</td></tr>';
+            return;
+          }
+          tbody.innerHTML = rows.map(row => {
+            const id = Number(row.ID ?? row.id ?? 0);
+            const name = esc(row.Name || row.Desc || ('#' + id));
+            const summary = esc(JSON.stringify(row).slice(0, 96));
+            return `<tr>
+              <td><b>${id}</b></td>
+              <td>${name}</td>
+              <td><span class="fp-muted">${summary}</span></td>
+              <td class="fp-row">
+                <button class="btn fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.executeConfigRow(${id})">▶ 执行</button>
+                <button class="btn btn-secondary fp-btn-sm" onclick="window.TODO_PANEL_NAMESPACE.provisionRowCost(${id})">💰 补消耗</button>
+              </td>
+            </tr>`;
+          }).join('');
+        },
+
+        loadInfo: async function (opts) {
+          if (!window.GmConsole) return null;
+          try { window.GmConsole.requirePlayerId(); } catch (e) { return null; }
+          const res = await window.GmConsole.invokeProto('TODO_PANEL_REQ_INFO_NAME', {});
+          const payload = extractPayload(res);
+          state.lastInfo = payload;
+          const out = document.getElementById('fpInfoOutput');
+          if (out) out.textContent = JSON.stringify(payload, null, 2);
+          if (!opts || !opts.silent || !isProtoOk(res)) {
+            setBanner(formatProtoSummary('拉取玩法主信息', res), isProtoOk(res) ? 'ok' : 'err');
+          }
+          await inspectPlayerState();
+          return res;
+        },
+
+        executeConfigRow: async function (configId) {
+          if (!window.GmConsole) return null;
+          try { window.GmConsole.requirePlayerId(); } catch (e) { return null; }
+          const res = await window.GmConsole.invokeProto('TODO_PANEL_REQ_ACTION_NAME', { id: Number(configId) });
+          setBanner(formatProtoSummary(`执行配置项 #${configId}`, res), isProtoOk(res) ? 'ok' : 'err');
+          if (isProtoOk(res)) {
+            await this.loadInfo({ silent: true });
+          } else {
+            await inspectPlayerState();
+          }
+          return res;
+        },
+
+        loadExtraRecords: async function () {
+          if (!window.GmConsole) return null;
+          try { window.GmConsole.requirePlayerId(); } catch (e) { return null; }
+          const res = await window.GmConsole.invokeProto('TODO_PANEL_REQ_EXTRA_NAME', {});
+          const out = document.getElementById('fpRecordsOutput');
+          if (out) out.textContent = JSON.stringify(extractPayload(res), null, 2);
+          setBanner(formatProtoSummary('查询辅助记录/榜单', res), isProtoOk(res) ? 'ok' : 'err');
+          return res;
+        },
+
+        provisionCoreResources: async function () {
+          if (!window.GmConsole) return;
+          try { window.GmConsole.requirePlayerId(); } catch (e) { return; }
+          await runGmAction('补齐核心测试资源', () => window.GmConsole.addResource(100001, 50000), '资源 100001 × 50000');
+          await inspectPlayerState();
+        },
+
+        provisionRowCost: async function (configId) {
+          if (!window.GmConsole) return;
+          try { window.GmConsole.requirePlayerId(); } catch (e) { return; }
+          await runGmAction(`为配置项 #${configId} 补齐消耗`, () => window.GmConsole.addResource(100001, 10000));
+          await inspectPlayerState();
+        },
+
+        adjustCustomResource: async function (mode) {
+          if (!window.GmConsole) return;
+          try { window.GmConsole.requirePlayerId(); } catch (e) { return; }
+          const id = parseInt(document.getElementById('fpCustomResId')?.value, 10);
+          const count = parseInt(document.getElementById('fpCustomResCount')?.value, 10);
+          if (!id || !count || count <= 0) {
+            setBanner('⚠️ 请输入有效的资源 ID 与正整数数量。', 'warn');
+            return;
+          }
+          if (mode === 'del') {
+            await runGmAction('扣除自定义资源', () => window.GmConsole.delResource(id, count), `${esc(id)} × ${esc(count)}`);
+          } else {
+            await runGmAction('发放自定义资源', () => window.GmConsole.addResource(id, count), `${esc(id)} × ${esc(count)}`);
+          }
+          await inspectPlayerState();
+        },
+
+        unlockPrerequisites: async function () {
+          if (!window.GmConsole) return;
+          try { window.GmConsole.requirePlayerId(); } catch (e) { return; }
+          await runGmAction('解锁全部前置功能', () => window.GmConsole.openAllFunc());
+          await inspectPlayerState();
+        },
+
+        triggerNewDay: async function () {
+          if (!window.GmConsole) return;
+          try { window.GmConsole.requirePlayerId(); } catch (e) { return; }
+          const res = await runGmAction('触发个人跨天重置', () => window.GmConsole.newDay());
+          if (res && res.ok) {
+            await this.loadInfo({ silent: true });
+          }
+        },
+
+        advanceClock: async function (expr) {
+          if (!window.GmConsole) return;
+          const res = await runGmAction(`推进虚拟时钟 (${expr})`, () => window.GmConsole.offsetTime(expr));
+          if (res && res.ok && window.GmConsole.getSelectedPlayerId()) {
+            await this.loadInfo({ silent: true });
+          }
+        },
+
+        saveBaselineSnapshot: async function () {
+          if (!window.GmConsole) return;
+          try { window.GmConsole.requirePlayerId(); } catch (e) { return; }
+          await runGmAction('保存内存快照', () => window.GmConsole.saveSnapshot(SNAPSHOT_KEY), esc(SNAPSHOT_KEY));
+        },
+
+        restoreBaselineSnapshot: async function () {
+          if (!window.GmConsole) return;
+          try { window.GmConsole.requirePlayerId(); } catch (e) { return; }
+          const res = await runGmAction('回滚内存快照', () => window.GmConsole.restoreSnapshot(SNAPSHOT_KEY), esc(SNAPSHOT_KEY));
+          if (res && res.ok) {
+            await this.loadInfo({ silent: true });
+          }
+        },
+
+        resetFeatureModules: async function () {
+          if (!window.GmConsole) return;
+          try { window.GmConsole.requirePlayerId(); } catch (e) { return; }
+          const res = await runGmAction('重置玩法模块', () => window.GmConsole.resetModules(RESET_MODULES), esc(RESET_MODULES));
+          if (res && res.ok) {
+            await this.loadInfo({ silent: true });
+          }
+        },
+
+        runScenarioEx01: async function () {
+          await executeRepro('EX-01 非法参数拦截', async (log) => {
+            const res = await window.GmConsole.invokeProto('TODO_PANEL_REQ_ACTION_NAME', { id: 99999999 });
+            log(`1. 发送非法 ID 请求回包: ok=${res.ok}, code=${res.errorCode} ${res.errorName || ''}`);
+            log(!isProtoOk(res) ? '✅ 结论: 非法参数被服务端正确拦截。' : '⚠️ 结论: 服务端未拦截非法参数，请展开诊断抽屉排查！');
+          });
+        },
+
+        runScenarioBr01: async function () {
+          await executeRepro('BR-01 资源不足拦截', async (log) => {
+            const setRes = await window.GmConsole.setResource(100001, 0);
+            if (!setRes || !setRes.ok) {
+              log(`⚠️ 清零资源失败: ${formatGmError(setRes)}`);
+              return;
+            }
+            const firstId = Number(state.configs[0]?.ID ?? state.configs[0]?.id ?? 1);
+            const res = await window.GmConsole.invokeProto('TODO_PANEL_REQ_ACTION_NAME', { id: firstId });
+            log(`1. 清零资源后发起操作 #${firstId}: ok=${res.ok}, code=${res.errorCode} ${res.errorName || ''}`);
+            log(!isProtoOk(res) ? '✅ 结论: 资源不足正确拦截（finally 将自动还原快照）。' : '⚠️ 结论: 资源为 0 时仍放行，请检查前置扣除逻辑！');
+          }, { withSnapshot: true, snapshotTag: 'br01' });
+        },
+
+        runScenarioEx02: async function () {
+          await executeRepro('EX-02 上限拦截与跨天恢复', async (log) => {
+            const dayRes = await window.GmConsole.newDay();
+            log(`1. 个人跨天执行: ok=${Boolean(dayRes && dayRes.ok)} ${dayRes && dayRes.ok ? '' : formatGmError(dayRes)}`);
+            const res = await window.GmConsole.invokeProto('TODO_PANEL_REQ_INFO_NAME', {});
+            log(`2. 跨天后拉取状态: ok=${res.ok}, code=${res.errorCode}`);
+          }, { withSnapshot: true, snapshotTag: 'ex02' });
+        }
+      };
+
+      const unsub = window.GmConsole ? window.GmConsole.onPlayerChange(() => {
+        window.TODO_PANEL_NAMESPACE.refreshAll();
+      }) : null;
+      window.__gmPanelCleanup = function () {
+        if (typeof unsub === 'function') unsub();
+      };
+
+      if (window.GmConsole) {
+        window.TODO_PANEL_NAMESPACE.refreshAll();
+      }
+    })();
+  </script>
+</body>
+</html>

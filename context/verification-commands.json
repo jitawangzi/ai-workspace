@@ -226,7 +226,8 @@
       "arguments": [
         "-NoProfile",
         "-File",
-        "./.ai-workspace/scripts/check-gm-panel.ps1"
+        "./.ai-workspace/scripts/check-gm-panel.ps1",
+        "-StrictCoverage"
       ],
       "timeoutSeconds": 120
     }
