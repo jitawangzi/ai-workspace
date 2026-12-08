@@ -1,42 +1,52 @@
-# 共享项目知识索引
+# 共享项目知识索引（AI 开发唯一知识真源 / SSOT）
 
-这里保存本 Java 游戏服务端的领域知识与工程契约。
+本目录保存本 Java 游戏服务端面向 AI 开发的领域知识、架构约束、模块地图与实战配方。
 
-- **项目全景与多仓边界（人 + AI 零号入口）**：[项目根 README](../../README.md) · [工作区说明](../README.md) · [功能规格索引](../specs/README.md)
-- **流程与档位红线**：宿主根 [AGENTS.md](../../AGENTS.md)（通用引擎在 `.ai-sop/`；默认 T2，人工指定优先；T1/T2 无独立审核，T3/T4 按引擎规范执行，其中 T4 额外强制宿主 `tierGates.T4.requiredBatches` 验收硬门禁）
+- **边界铁律（AI-First SSOT）**：
+  - **`.ai-workspace/context/`（本目录）** = AI 日常开发的**唯一工程与业务知识真源**；
+  - **`.ai-workspace/specs/`** = 具体功能/大类专项的活规格、任务与验证证据（[功能规格索引](../specs/README.md)）；
+  - **宿主 `doc/`** = 面向人类研发/运维的部署指南、在线热修手册、历史专项加固档案与阶段性全景汇读本（AI 仅在做部署/热更/支付加固等专项时按需查阅，日常编码规范与 API 配方一律以本目录 + 当前源码为准，不再与 `doc/` 双边同步）；
+  - **`.ai-sop/`** = 跨项目通用流程引擎（宿主根 [AGENTS.md](../../AGENTS.md)；默认 T2，人工指定优先；T1/T2 无独立审核，T3/T4 按引擎规范执行，其中 T4 额外强制宿主 `tierGates.T4.requiredBatches` 验收硬门禁）。
+- **项目全景与多仓边界**：[项目根 README](../../README.md) · [工作区说明](../README.md) · [功能规格索引](../specs/README.md)
 
-## 始终加载（精简核心，每次开发任务必读）
+## 一、始终加载（精简核心，每次开发任务必读）
 
 | 文档 | 内容 |
 |---|---|
-| [project-summary.md](project-summary.md) | 工程全景、六模块与外部目录、JDK 21、虚拟线程与保存模型 |
+| [project-summary.md](project-summary.md) | 工程全景、七模块与外部目录、JDK 21、虚拟线程与保存模型 |
 | [coding-style.md](coding-style.md) | Part A 可迁移经验 + Part B 本项目 API、日志、异常与持久适配 |
 | [business-logic-pattern.md](business-logic-pattern.md) | 状态、周期、奖励和性能的共性设计原则 |
 | [project-tooling.md](project-tooling.md) | Maven 编译、验证 Profile、多 Agent 审核约定与五仓 Git 归属 |
 
-## 按需加载（架构、排障、编码与专项规范）
+## 二、按任务意图路由（按需加载：先命中再读，避免盲搜源码）
 
-| 场景 | 文档 |
+### 2.1 写业务功能与常见模块接入
+| 我现在要做什么 | 优先必读（按顺序） |
 |---|---|
-| **系统架构全景**（节点拓扑、登录重连、邮箱线程、RPC、存储边界、测试平台） | [doc/01_系统架构设计全景文档.md](../../doc/01_系统架构设计全景文档.md) |
-| **研发流程完整手册**（配表/协议/业务端到端开发示例） | [doc/02_开发流程与研发规范手册.md](../../doc/02_开发流程与研发规范手册.md) |
-| **Windows 本地部署、CrossServer 与 GM 控制台**（中间件、MySQL、Apollo、18080 控制台） | [doc/deployment_guide.md](../../doc/deployment_guide.md) |
-| **业务模块全景地图**（27 个 Game 模块、5 个 Cross 子系统、Login 入口归属） | [module-map.md](module-map.md) |
-| **高频开发实战配方**（新增功能闭环、独立表 `DbEntity`、Login 路由、Redis/锁、GM 面板） | [dev-recipes.md](dev-recipes.md) |
-| **独立 Bug 排查、疑似误报分诊、日志定位与最小复现** | [debugging-playbook.md](debugging-playbook.md) |
-| 实现 Handler / Module、事件、GM、物品与资源操作及核心类速查 | [ai-coding.md](ai-coding.md) |
-| Protobuf 协议定义、编号规则与兼容 | [proto-rules.md](proto-rules.md) |
-| 静态配表结构、生成类与校验规则 | [config-rules.md](config-rules.md) |
-| 活动、任务、事件、条件、奖励、红点业务模式（含条件系统多态架构） | [business-patterns/README.md](business-patterns/README.md) |
-| 模拟客户端测试、白盒 SDK 与模块双轨验收（CONTRACT + MATRIX_SCAN） | [client-test.md](client-test.md)、[module-acceptance-tester](../skills/module-acceptance-tester/SKILL.md) |
-| T3/T4 业务调试、业务测试台与全量双轨验收提示词模板手册 | [gm-acceptance-prompts.md](gm-acceptance-prompts.md) |
-| 上层测试/验收闭环编排官（串联测试台 + 双轨真服全量扫描 + 返工闭环） | [feature-acceptance-gate](../skills/feature-acceptance-gate/SKILL.md) |
-| 验证入口环境前提、副作用与清理边界 | [verification-effects.md](verification-effects.md) |
-| 联调运行实例、制品快照与配置证据 | [runtime-verification.md](runtime-verification.md) |
-| 保存快照、幂等、失败恢复与 S2～S4 专项加固技术档案 | [state-integrity-testing.md](state-integrity-testing.md)、[doc/payment-process-recovery.md](../../doc/payment-process-recovery.md)、[doc/payment-save-hardening-notes.md](../../doc/payment-save-hardening-notes.md) |
-| 实际发布、灰度、迁移或恢复演练 | [release-recovery.md](../workflows/release-recovery.md) |
-| 并行开发副本与跨机器 Suspend/Resume | [parallel-development.md](../workflows/parallel-development.md) |
-| 高风险逻辑检查（执行 `logic-auditor` 时） | [logic-audit-game-server.md](logic-audit-game-server.md) |
-| 验证夹具、增量复审、打包核对与底层诊断细节 | [tooling-reference.md](tooling-reference.md) |
+| **快速定位业务归属 / 判断该改哪个模块**（27 Game 模块、5 Cross 子系统、Login 入口及废弃避雷） | [module-map.md](module-map.md) |
+| **新增常规功能最小闭环 / 独立表 `DbEntity` / Login HTTP 路由 / Redis 与分布式锁 / GM 面板** | [dev-recipes.md](dev-recipes.md) |
+| **编写 Handler / Module、资源增删、物品分类、事件、GM 注解、跨服代理与核心类路径速查** | [ai-coding.md](ai-coding.md) |
+| **接入活动、任务、条件（`@ConditionType`）、事件、奖励、红点** | [business-patterns/README.md](business-patterns/README.md) |
+| **新增或修改 Protobuf 协议、编号规则与数据同步/兼容** | [proto-rules.md](proto-rules.md) |
+| **读取或变更静态配表（Excel/XML/Manager/DataChecker）** | [config-rules.md](config-rules.md) |
 
-> **事实优先原则**：文档示例必须结合当前源码核对；遇到文档与现行实现冲突先查证，不能为迎合旧文字改坏正确代码。中文注释、异常日志等规范以 [coding-style.md](coding-style.md) 为准。
+### 2.2 排查 Bug、测试验证与验收闭环
+| 我现在要做什么 | 优先必读 |
+|---|---|
+| **独立 Bug 排查、疑似误报分诊、三类进程日志定位与 4 个 JUnit 5 最小复现样板** | [debugging-playbook.md](debugging-playbook.md) |
+| **编写模拟客户端场景、使用白盒 SDK 或模块双轨验收（CONTRACT + MATRIX_SCAN）** | [client-test.md](client-test.md)、[module-acceptance-tester](../skills/module-acceptance-tester/SKILL.md) |
+| **T3/T4 业务调试、测试台生成与全量双轨验收提示词模板** | [gm-acceptance-prompts.md](gm-acceptance-prompts.md) |
+| **执行上层测试/验收闭环编排（串联测试台 + 双轨扫描 + 返工闭环）** | [feature-acceptance-gate](../skills/feature-acceptance-gate/SKILL.md) |
+| **执行高风险逻辑审计（`logic-auditor`）** | [logic-audit-game-server.md](logic-audit-game-server.md) |
+| **确认验证 Profile 副作用边界、联调运行实例、保存完整性或底层诊断工具** | [verification-effects.md](verification-effects.md)、[runtime-verification.md](runtime-verification.md)、[state-integrity-testing.md](state-integrity-testing.md)、[tooling-reference.md](tooling-reference.md) |
+| **并行开发副本、跨机器 Suspend/Resume 或实际发布/灰度/恢复演练** | [parallel-development.md](../workflows/parallel-development.md)、[release-recovery.md](../workflows/release-recovery.md) |
+
+### 2.3 宿主 `doc/` 运维与深度参考（按需查阅，非日常编码双边维护源）
+| 专项场景 | 目标文档 |
+|---|---|
+| **Windows 本地环境搭建、CrossServer 启停与 GM Web 控制台（`18080`）** | [doc/deployment_guide.md](../../doc/deployment_guide.md) |
+| **GM 在线修数、隔离补丁与 JVM 热更新（`hotupdate-agent`）边界与指南** | [doc/gm-hot-repair-and-hotupdate.md](../../doc/gm-hot-repair-and-hotupdate.md) |
+| **充值跨进程崩溃恢复验收标准与 S2～S4 专项加固技术档案** | [doc/payment-process-recovery.md](../../doc/payment-process-recovery.md)、[doc/payment-save-hardening-notes.md](../../doc/payment-save-hardening-notes.md) |
+| **深度系统架构全景 / 完整研发流程汇读本（人类审阅版；日常规范冲突时以本目录与源码为准）** | [doc/01_系统架构设计全景文档.md](../../doc/01_系统架构设计全景文档.md)、[doc/02_开发流程与研发规范手册.md](../../doc/02_开发流程与研发规范手册.md) |
+
+> **事实优先原则**：文档负责“防漏链路与精准指路”，具体方法签名与运行行为必须结合当前源码核对；遇到文档与现行实现冲突先查证，不能为迎合旧文字改坏正确代码。中文注释、异常日志等规范以 [coding-style.md](coding-style.md) 为准。

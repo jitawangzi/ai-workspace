@@ -71,16 +71,16 @@ public enum QuestTypeEnum {
 
 ### 3.1 基础类型
 *   **数值型**：`byte`, `short`, `int`, `long`, `float`, `double`
-*   **字符/布尔**：`String`, `boolean`（单元格须写 `0` 或 `1`，禁止文本 `false`）
-*   **时间日期**：`Date`（格式 `yyyy-MM-dd HH:mm:ss`）、`CronExpression`（Cron 表达式）。*注：`LocalDateTime` 当前存在生成器分支缺口，不作为受支持的标准表类型（见 [doc/02_开发流程与研发规范手册.md](../../doc/02_开发流程与研发规范手册.md) 第 3.10 节）。*
-*   **枚举**：自定义的 Enum 类型
+*   **字符/布尔**：`String`, `boolean`（单元格须写 `0` 或 `1`，禁止文本 `false`，当前生成器会把普通标量文本 `false` 转为 `true`）
+*   **时间日期**：`Date`（格式 `yyyy-MM-dd HH:mm:ss`）、`CronExpression`（Cron 表达式）。*注：`LocalDateTime`、`json`/`json<T>`、异构数组当前存在类型或生成分支缺口，不作为受支持的标准表类型。*
+*   **枚举**：自定义的 Enum 类型（填写整数枚举 ID，标量不可空或填 `0`）
 
 ### 3.2 集合类型
 *   **数组**：支持一维和二维数组。
-    *   示例：`int[]` 使用英文分号（例如 `1;2;3`），`int[][]` 使用组内分号、组间竖线（例如 `100002;100|200001;5`），`string[]` / `string[][]` 同理。
+    *   示例：`int[]` 使用英文分号（例如 `1;2;3`），`int[][]` 使用组内分号、组间竖线（例如 `100002;100|200001;5`），`string[]` / `string[][]` 同理（字符串集合内 `;`、`|` 无通用转义）。
 *   **映射 (Map)**：
-    *   示例：`Map<Integer, Integer>`（例如 `100002;3|200001;5`）、`Map<Byte, Integer>` 等。
-*   **详细类型边界**：`boolean`（须用 `0`/`1`，禁文本 `false`）、`Date`/`CronExpression`、枚举引用及不支持类型限制见 [doc/02_开发流程与研发规范手册.md](../../doc/02_开发流程与研发规范手册.md) 第 3.3、3.10 节。
+    *   示例：`Map<Integer, Integer>`（例如 `100002;3|200001;5`）、`Map<Byte, Integer>` 等（每组两项，key 不可空且不重复）。
+*   **生成器完整类型边界与已知限制**：以配表生成器唯一真源 [配置表AI编码规范](../../../dic_generate/配置表AI编码规范.md) 为准（双端 `Date`/`Cron`/`Enum`/`List`/字符串 `Map` 须额外验证 TS 编译与实际值；`nestedIndexes` 仅按数量映射固定 `type`/`round`/`stage` 最多三层；多字段 `sort` 当前仅建议单数值字段）。
 
 ---
 
@@ -105,7 +105,7 @@ QuestConfig config = QuestManager.instance().getNullable(id);
 Collection<QuestConfig> allQuests = QuestManager.instance().list();
 ```
 
-> **注意**：当前生成模板**不提供**通用的 `getMap()` 方法；`group` / `list` / `ui` 类型表也没有 `get(id)`，各自访问方法请直接查看对应生成类（`protocol/src/main/java/cn/game/protocol/generated/manager/`）及 [doc/02_开发流程与研发规范手册.md](../../doc/02_开发流程与研发规范手册.md) 第 3.4～3.7 节。
+> **注意**：当前生成模板**不提供**通用的 `getMap()` 方法；`dict`/`odict` 支持 `get(id)`/`getNullable(id)`，`group` 走普通索引 `get<Field>List(...)`，`list` 走顺序 `list()`，`ui` 走唯一索引 `getUI<Fields>(...)`（`group`/`list`/`ui` 均无 `get(id)`）。调用前请直接核对对应生成类（`protocol/src/main/java/cn/game/protocol/generated/manager/`）及外部真源 [配置表AI编码规范](../../../dic_generate/配置表AI编码规范.md)。
 
 ### 4.2 索引查询
 如果在配置中定义了索引字段（例如按 `Type` 字段索引，同时支持多字段联合索引，唯一索引），工具会生成额外的查询方法：

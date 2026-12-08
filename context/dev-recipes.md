@@ -10,7 +10,7 @@
 按以下顺序推进，每步均有唯一真源，避免返工：
 
 1. **静态配表（如需新增/改表）**：
-   - 核对 `../configs/Excels/*.xlsx`、四行表头与数组分隔符（一维 `;`，二维 `;` + `|`，见 [config-rules.md](config-rules.md) 与 [doc/02_开发流程与研发规范手册.md](../../doc/02_开发流程与研发规范手册.md) 第 3 节）。
+   - 核对 `../configs/Excels/*.xlsx`、四行表头与数组分隔符（一维 `;`，二维 `;` + `|`，见 [config-rules.md](config-rules.md) 与外部生成器真源 [配置表AI编码规范](../../../dic_generate/配置表AI编码规范.md)）。
    - 走正式导表与 `game/tool/copy.bat` 同步，**严禁手改** `protocol/.../generated/` 下的 Config / Manager / Enum。
 2. **协议定义与代码生成**：
    - 在 `protocol/src/main/proto/` 新增或编辑 `<Module>Msg.proto`（先全库检索确认高 8 位模块号与消息号无冲突，`Response = Request + 1`，规范见 [proto-rules.md](proto-rules.md)）。

@@ -1,14 +1,15 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-11-24 expiresAt:2027-05 -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 -->
 # 项目概览 (Project Summary)
 
 ## 1. 项目背景
 本项目是一个基于 **Java (JDK 21)** + **Vert.x 5** 的高性能游戏服务端，核心目标是提供**安全**、**一致**与**高效**的开发与测试体验。
 
-完整双轨布局、五仓边界与人/AI 导航地图见 [项目根 README](../../README.md)；系统拓扑、节点生命周期与故障边界见 [doc/01_系统架构设计全景文档.md](../../doc/01_系统架构设计全景文档.md)。
+完整双轨布局、五仓边界与人/AI 导航地图见 [项目根 README](../../README.md)；人类可读系统拓扑与故障边界参考 [doc/01_系统架构设计全景文档.md](../../doc/01_系统架构设计全景文档.md)（AI 日常规范以 `.ai-workspace/context/` 为唯一真源）。
 
 ## 2. 工程模块与外部依赖目录
-根 `pom.xml` 声明六个 Maven 模块（Java release=21，默认 `skipTests=true`），外加控制台、文档与平级配置仓库：
+根 `pom.xml` 声明七个 Maven 模块（Java release=21，默认 `skipTests=true`），外加控制台、文档与平级配置仓库：
 
+- **`hotupdate-agent/`**：零第三方依赖 JVM 热更新 Agent（仅使用 JDK 21 标准库，独立产出 `hotupdate-1.0.jar`，详见 [doc/gm-hot-repair-and-hotupdate.md](../../doc/gm-hot-repair-and-hotupdate.md)）。
 - **`util/`**：通用基础工具（`DateUtil`、`Rnd`、配置加载、日志等）。
 - **`protocol/`**：独立 Git 仓库，存放 Protobuf 真源（`.proto`）、协议生成类与配表生成类。
 - **`core/`**：基础设施（按实体 ID 串行的虚拟线程邮箱 `IdVirtualThreadProcessor`、网络/RPC、缓存、Vert.x 集群）。

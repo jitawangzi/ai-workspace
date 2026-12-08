@@ -426,12 +426,11 @@ DateUtil.nextDayStartTime(1);    // 次日 00:00 毫秒时间戳
 *   **时间统一收敛**：业务代码中**严禁直调** `System.currentTimeMillis()` 或 `new Date()`，必须统一调用 `DateUtil.currentTimeMillis()` / `DateUtil.currentTimeSeconds()` / `DateUtil.nowDateTime()` / `DateUtil.nowDateObj()`，以便研发与测试环境通过 `time.set` / `time.offset` 进行时间快进与跨天仿真。
 *   **随机源统一收敛**：业务逻辑中**严禁私自** `new Random()` 或调用未经收敛的外部伪随机接口，必须统一使用 `Rnd` 系列方法。`Rnd` 支持在测试环境中注入确定性种子（`gm.rng.seed`）或指定预置随机数序列（`gm.rng.sequence`），以保障复杂业务测试的确定性复现。
 
-### 12.4 生产受控具名修数开发规范 (OPS_REPAIR)
+### 12.4 生产受控具名修数、隔离热补丁与 JVM 热更新规范 (OPS_REPAIR / HotUpdate)
 
-*   **算子集中收敛**：所有运维修数任务集中定义于 `OpsRepairService.java`，登记唯一的 `repairId`（例如天道修为修复 `tdlv`、卡战斗状态清理 `stuck_battle` 等）。
-*   **沙箱克隆与零副作用演练**：执行修数时默认建议传入 `dryRun=true`，系统在深克隆的 Player 沙箱中执行变更，利用 JSON Diff 生成变更前后差异，不产生任何真实数据库落盘与广播推送。
-*   **审计与持久化门禁**：真实执行（`dryRun=false`）必须提供非空 `reason` 操作事由，经过 `PlayerWriteGuard` 线程隔离串行落盘，并将包含操作人、操作时间、变动 Diff 的结构化条目实时写入独立审计日志文件 `ops_repair_audit.jsonl`。
-*   **自描述与运行期热重扫**：通过 `repair.list` 查询所有可用修数算子及参数规范；通过 `repair.rescan` 在不重启服务的情况下触发全量 GM 动作与 Schema 的动态热更重扫与自省。
+*   **一期具名修数算子（`gm/repair/`）**：常规运维修数任务定义于 `OpsRepairService.java`（批量调度由 `OpsRepairBatchManager` 负责），登记唯一 `repairId`（如 `tdlv`、`stuck_battle`）；默认建议 `dryRun=true` 沙箱深克隆演练并比对 JSON Diff，真实执行须提供非空 `reason`，经 `PlayerWriteGuard` 串行落盘并记录独立 JSONL 审计日志 `ops_repair_audit.jsonl`。可通过 `repair.list` 查询算子、`repair.rescan` 动态重扫 GM Schema。
+*   **二期隔离热补丁（`gm/repair/patch/`）**：无法覆盖于既有固定算子的临时修数逻辑，可通过受控 `HotRepairPatch` 补丁包经 `HotRepairPatchClassLoader` / `HotRepairPatchRegistry` / `HotRepairPatchClusterCoordinator` 加载、演练、执行与卸载；修数执行对应 `GmSecurityTier.OPS_REPAIR` / `GmRole.REPAIR`，补丁包管理需 `GmRole.ADMIN`，全程留审计日志。
+*   **三期受控 JVM 字节码热更新（`gm/hotupdate/` + `hotupdate-agent`）**：通过 `CodeHotUpdateManager`、`ClassFileCompatibilityChecker`、`HotUpdateArtifactLoader`、`HotUpdateSnapshotStore` 与 `HotUpdateClusterCoordinator` 配合独立零依赖 `hotupdate-agent` 实现兼容方法体重定义与快照回滚。该能力不走 `OPS_REPAIR`，默认关闭（`gm.hotupdate.enabled=false`），开启后须由 `GmRole.ADMIN` + 非空 `reason` + 全集群 DryRun 签发 `dryRunToken` 门禁放行（只读状态/审计为 `READONLY`）；运行期一旦发生字节码热替换将递增 `HotUpdateRuntimeState.redefineGeneration()` 并永久撤销严格运行身份。完整边界与操作指南见 [doc/gm-hot-repair-and-hotupdate.md](../../doc/gm-hot-repair-and-hotupdate.md)。
 
 ---
 
@@ -511,5 +510,6 @@ DateUtil.nextDayStartTime(1);    // 次日 00:00 毫秒时间戳
 | `RedisUtil` / `LockUtil` | Redisson 客户端与分布式锁 | `util/src/main/java/cn/game/util/RedisUtil.java`、`LockUtil.java` | 异步 `RFuture` 须先 `AsyncUtils.toVertxFuture(...)` 再 `await`；Key 统一走 `CacheType.XXX.key(...)` |
 | `CacheType` / `IdCache` | Redis Key 枚举与分布式路由 | `core/src/main/java/cn/game/core/cache/CacheType.java`、`id/IdCache.java` | 新增全局 Key 在 `CacheType` 统一登记；分布式对象类型见 `DistributedObjectType` |
 | `GmDispatcher` / `GmWebConsoleServer` | 注解 GM 调度与 Web 控制台 | `game/src/main/java/cn/game/games/net/game/gm/GmDispatcher.java`、`web/GmWebConsoleServer.java` | 新 GM 用 `@GmGroup`/`@GmAction`/`@GmParam`；控制台默认 `http://127.0.0.1:18080/gm-console` |
+| `OpsRepairService` / `HotRepairPatchRegistry` / `CodeHotUpdateManager` | 一/二/三期在线修数、隔离补丁与 JVM 热更新 | `game/src/main/java/cn/game/games/net/game/gm/repair/OpsRepairService.java`、`repair/patch/HotRepairPatchRegistry.java`、`hotupdate/CodeHotUpdateManager.java` | 一/二期受 `OPS_REPAIR`/`REPAIR`（补丁管理 `ADMIN`）与审计门禁约束；三期默认关闭，需 `gm.hotupdate.enabled=true` + `ADMIN` + `reason` + 全集群 DryRun 预检，详见 [doc/gm-hot-repair-and-hotupdate.md](../../doc/gm-hot-repair-and-hotupdate.md) |
 | `ModuleAcceptanceEngine` | 进程内模块双轨验收引擎 | `game/src/main/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptanceEngine.java` | 模块级 `CONTRACT` + `MATRIX_SCAN` 验收与沙盒隔离 |
 | `ErrorMsgEnum` / `OpType` | 通用错误码与流水原因枚举 | `protocol/src/main/java/cn/game/protocol/manual/ErrorMsgEnum.java`、`OpType.java` | 优先复用已有通用错误码，不随意造重复码 |

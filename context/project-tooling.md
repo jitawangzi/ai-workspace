@@ -1,11 +1,11 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-11-30 expiresAt:2027-06 -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 -->
 # 项目工具与仓库边界
 
 > 底层测试夹具、打包/增量复审导出参数、失败现场清理及历史性能测量细节已拆分至按需文档 [tooling-reference.md](tooling-reference.md)。
 
 ## 1. 工具链与编译
 
-项目根 `pom.xml` 声明六个 Maven 模块（`util`/`protocol`/`core`/`game`/`login`/`simulationclient`），Java release 为 21，流程脚本使用 PowerShell 7 (`pwsh`)。
+项目根 `pom.xml` 声明七个 Maven 模块（`hotupdate-agent`/`util`/`protocol`/`core`/`game`/`login`/`simulationclient`，其中 `CrossServer` 位于 `game` 模块内），Java release 为 21，流程脚本使用 PowerShell 7 (`pwsh`)。
 
 ```powershell
 mvn -B '-DskipTests' compile

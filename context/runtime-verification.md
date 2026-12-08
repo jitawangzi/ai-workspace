@@ -4,7 +4,7 @@
 
 ## 本机运行入口
 
-`run_server.ps1` 默认执行 `Prepare`：先核对源码，完整构建六模块，再复制不可原地重建的制品快照到 `.ai-workspace/.runtime/local-runtime/<runId>`。默认 Apollo 为回环地址 `http://127.0.0.1:9888`、集群 `SYQ`，与现有独立启动脚本一致。仅准备不会启动业务服务、清理日志或结束其他进程。
+`run_server.ps1` 默认执行 `Prepare`：先通过根 POM（7 模块）执行完整 Maven 构建，并在**构建前后分别对 6 个业务模块**（`util`/`protocol`/`core`/`game`/`login`/`simulationclient`，不含独立零依赖的 `hotupdate-agent`）计算并校验 `sourceDigest` 一致（防止构建期间源码变动），再复制不可原地重建的制品快照到 `.ai-workspace/.runtime/local-runtime/<runId>`。默认 Apollo 为回环地址 `http://127.0.0.1:9888`、集群 `SYQ`，与现有独立启动脚本一致。仅准备不会启动业务服务、清理日志或结束其他进程。
 
 ```powershell
 ./run_server.ps1 -Action Prepare -ApolloUri 'http://127.0.0.1:9888' -ApolloCluster SYQ
@@ -28,13 +28,13 @@ Stop 只结束本目录登记、PID/启动时间/启动标识/主类均相符的
 | schemaVersion | 字符串 `1.0` |
 | targetId | Game 物理进程节点名，来自实际启动参数；与逻辑区服分别核对 |
 | buildId | 本次快照唯一构建标识 |
-| sourceDigest | 根/六模块 POM 与 src 构建输入摘要 |
+| sourceDigest | 根 POM 及 6 个业务模块（`util`/`protocol`/`core`/`game`/`login`/`simulationclient`，不含独立 `hotupdate-agent`）POM 与 `src` 构建输入摘要 |
 | artifactSha256 | 实际 Java 类路径顺序、路径名和文件字节摘要 |
 | configSha256 | 固定的 Apollo application/config/jdbc/redisson/zookeeper/log4j2、所选 Spring 与日志 XML、已声明业务键的系统/环境有效回退和相关启动属性摘要 |
 | protocolSha256 | 实际加载 PbProtocol 所在制品摘要 |
 | dataNamespace | 数据库、Redis、Zookeeper 配置的摘要标识，不保存明文凭据 |
 
-身份接口返回启动时独立记录的 `instanceId`、实际 JVM `startedAt` 和本次 query `challenge`。每次观察重新检查磁盘与配置；Apollo 更新或摘要变化永久撤销本次严格身份，恢复原配置也不能让旧进程重新通过。严格模式拒绝 `hot.update=true`，避免内存类热替换绕过磁盘摘要。XML 热加载仍保留，但真实 CREATE/MODIFY 分派在任何解析前递增资源版本，OVERFLOW 同样递增；身份采集首尾核对启动资源版本，解析失败或恢复原文件都不能恢复身份。普通启动继续原行为。该契约是受控测试环境内的关联证据，不提供远端密码学证明；源码摘要不是可复现构建证明。
+身份接口返回启动时独立记录的 `instanceId`、实际 JVM `startedAt` 和本次 query `challenge`。每次观察重新检查磁盘与配置；Apollo 更新或摘要变化永久撤销本次严格身份，恢复原配置也不能让旧进程重新通过。严格模式拒绝 `hot.update=true`，同时 `RuntimeIdentityInventory` 会记录并持续核对 `HotUpdateRuntimeState.redefineGeneration()`——运行期一旦发生受控字节码热更新（含回滚）即抛出 `RUNTIME_CODE_HOT_UPDATED` 永久撤销本次严格身份，避免内存类热替换绕过磁盘摘要。XML 热加载仍保留，但真实 CREATE/MODIFY 分派在任何解析前递增资源版本，OVERFLOW 同样递增；身份采集首尾核对启动资源版本，解析失败或恢复原文件都不能恢复身份。普通启动继续原行为。该契约是受控测试环境内的关联证据，不提供远端密码学证明；源码摘要不是可复现构建证明。
 
 ## 场景与观察的关联
 
