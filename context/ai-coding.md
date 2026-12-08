@@ -460,9 +460,11 @@ DateUtil.nextDayStartTime(1);    // 次日 00:00 毫秒时间戳
 #### 13.2.3 实体类物品
 拥有独立实例或特定业务逻辑的物品，通常每个大类对应一个 `GoodsModule` 子类，枚举值以 `GoodsTypeEnum` 为准（如 `Hero(3)`、`HeadBox(4)`、`Pet(6)`、`HeroSkin(8)`、`HCHero(9)`、`HeadPortrait(13)`、`Figure(14)`、`Gem(15)`、`DefenceSkin(18)`、`Secretscript(35)`、`Merge_Equip(51)`、`Skin(88)`、`FairyFriend(100)` 等；`Equipment(7)` / `Dragon(11)` / `Sword(36)` 当前在 `GoodsTypeEnum` 注释中标明暂未启用）。
 
-### 13.3 模块化设计
+### 13.3 模块化设计与完整容器配方
 
 每个大类物品通常由 `GoodsModule` 的特定子类管理（如 `ItemModule`, `HeroModule`）。通用操作（增删改查）在 `GoodsModule` 抽象基类中定义，但具体业务逻辑（如使用效果、属性计算）在子类中实现。
+
+> **实操必读**：新增物品容器（`AbstractItemModule` / `AbstractItemNoStackModule` / `AbstractItemOnlyOneModule` / `AbstractItemIdModule` 四大基类选型）、扩展背包主动使用（`ItemUse` 枚举）、自动展开分支与 `BackpackModule` 未启用避雷，见唯一真源：[物品、资源与背包容器实战配方](business-patterns/item-and-goods-pattern.md)。
 
 ---
 

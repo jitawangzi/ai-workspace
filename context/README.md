@@ -25,8 +25,12 @@
 |---|---|
 | **快速定位业务归属 / 判断该改哪个模块**（27 Game 模块、5 Cross 子系统、Login 入口及废弃避雷） | [module-map.md](module-map.md) |
 | **新增常规功能最小闭环 / 独立表 `DbEntity` / Login HTTP 路由 / Redis 与分布式锁 / GM 面板** | [dev-recipes.md](dev-recipes.md) |
-| **编写 Handler / Module、资源增删、物品分类、事件、GM 注解、跨服代理与核心类路径速查** | [ai-coding.md](ai-coding.md) |
-| **接入活动、任务、条件（`@ConditionType`）、事件、奖励、红点** | [business-patterns/README.md](business-patterns/README.md) |
+| **新增或维护活动（个人 / 单服全局 / 跨服双端配对、`@ActivityType` 双桶注册）** | [business-patterns/activity-pattern.md](business-patterns/activity-pattern.md) |
+| **新增任务类型、活动托管任务或条件实现（`@ConditionType`、`QuestHelper` 状态机）** | [business-patterns/quest-pattern.md](business-patterns/quest-pattern.md)、[business-patterns/condition-system.md](business-patterns/condition-system.md) |
+| **操作资源/道具、扩展背包主动使用（`ItemUse`）或新增物品容器（`GoodsModule` 四大基类）** | [business-patterns/item-and-goods-pattern.md](business-patterns/item-and-goods-pattern.md)、[business-patterns/reward-pattern.md](business-patterns/reward-pattern.md) |
+| **调用发邮件、排行榜、通用变量/累计统计/积分宝箱、功能开启、属性词条或查事件参数** | [business-patterns/common-services-pattern.md](business-patterns/common-services-pattern.md)、[business-patterns/event-system.md](business-patterns/event-system.md) |
+| **接入红点或浏览全部业务实战配方索引** | [business-patterns/red-point-pattern.md](business-patterns/red-point-pattern.md)、[business-patterns/README.md](business-patterns/README.md) |
+| **编写 Handler / Module、GM 注解、跨服代理与核心基础设施类路径速查** | [ai-coding.md](ai-coding.md) |
 | **新增或修改 Protobuf 协议、编号规则与数据同步/兼容** | [proto-rules.md](proto-rules.md) |
 | **读取或变更静态配表（Excel/XML/Manager/DataChecker）** | [config-rules.md](config-rules.md) |
 

@@ -1,18 +1,20 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-10-22 expiresAt:2027-01 -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 -->
 # 业务逻辑通用模式
 
-本文件是总纲与索引；通用经验通过本项目 Handler / Module / Helper、Protobuf、玩家队列和保存模型落地。专题提供实现步骤、正反例与回归检查，不能只读本页摘要。
+本文件是总纲与索引；通用经验通过本项目 Handler / Module / Helper、Protobuf、玩家队列和保存模型落地。专题提供本服代码级选型、接入 Checklist、标杆源码与回归检查，不能只读本页摘要。
 
 ## 专题入口
 
 | 场景 | 规则 |
 |---|---|
-| 公共动作通知多模块、登录与跨天联动 | [事件](business-patterns/event-system.md) |
-| 开放、资格、进度与完成判定 | [条件系统模式与架构](business-patterns/condition-system.md) |
-| 全服/个人活动、轮次与收尾 | [活动](business-patterns/activity-pattern.md) |
-| 任务状态、分组推进、晚开启补判 | [任务](business-patterns/quest-pattern.md) |
-| 总红点、模块聚合、已读状态 | [红点](business-patterns/red-point-pattern.md) |
-| 配表、掉落计算、发奖、存储与回包 | [奖励](business-patterns/reward-pattern.md) |
+| 公共动作通知多模块、登录与跨天联动、高频事件参数契约 | [事件系统配方](business-patterns/event-system.md) |
+| 开放、资格、进度与完成判定（`@ConditionType` 多态体系） | [条件系统配方](business-patterns/condition-system.md) |
+| 个人/单服全局/跨服活动、`@ActivityType` 双桶注册与收尾 | [活动系统配方](business-patterns/activity-pattern.md) |
+| 任务状态机、活动挂任务、分组推进与晚开启补判 | [任务系统配方](business-patterns/quest-pattern.md) |
+| 资源/道具统一入口、`GoodsModule` 四大容器基类与 `ItemUse` 扩展 | [物品与背包容器配方](business-patterns/item-and-goods-pattern.md) |
+| 发邮件、排行榜、`VarModule`/`CountingModule`/`PointRewardModule`、`FuncModule`、`AttrModule` | [高频公共服务配方](business-patterns/common-services-pattern.md) |
+| 总红点、模块聚合、已读状态 | [红点模式](business-patterns/red-point-pattern.md) |
+| 配表、掉落计算、发奖、存储与回包 | [奖励模式](business-patterns/reward-pattern.md) |
 | 高风险实现检查 | [缺陷模式库](logic-audit-game-server.md) |
 
 ## 通用请求链路

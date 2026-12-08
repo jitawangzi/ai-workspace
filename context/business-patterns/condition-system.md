@@ -1,3 +1,4 @@
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 anchors:game/src/main/java/cn/game/games/core/clazz/ClassManager.java,game/src/main/java/cn/game/games/net/game/module/quest/AbstractCondition.java,game/src/main/java/cn/game/games/net/game/module/quest/AbstractCumulativeCondition.java,game/src/main/java/cn/game/games/net/game/module/quest/AbstractDayCountCondition.java,game/src/main/java/cn/game/games/net/game/module/player/CountingModule.java -->
 # 条件系统模式与架构指南
 
 游戏中的条件系统（任务、成就、功能开启、活动资格）采用**多态架构**，将具体检查逻辑分散在各 `Condition` 实现类中，通过 `ClassManager` / `ConditionFactory` 分发，禁止在 `PlayerHelper` 中写 `switch-case` 硬编码。
@@ -48,10 +49,16 @@ public class GemWearNum extends AbstractCumulativeCondition {
 }
 ```
 
-## 3. 核心类引用
+## 3. 核心类引用与扩展基类
 - 接口：`cn.game.games.net.game.module.quest.Condition`
-- 基类：`AbstractCondition`、`AbstractCumulativeCondition`
-- 分发与入口：`ClassManager`、`ConditionFactory`、`PlayerHelper.getConditionCount`
+- 基类选型：
+  - `AbstractCondition`：`countType = 0 / 1` 默认基类；
+  - `AbstractCumulativeCondition`：`countType = 2` 历史累计基类（默认读取 `CountingModule`）；
+  - `AbstractDayCountCondition`：每日计数型条件基类（`getFinishCount()` 委托 `PlayerHelper.getConditionCount(player, condition)`，计数存在统一位置而非条件实例内）；
+  - `require/tag/AbstractRoleTagCondition`：玩家标签类条件专用基类；
+  - `ConditionContainer`：非 `Quest.xlsx` 场景下组合多条件判定的独立容器。
+- 分发与入口：`ClassManager`（饿汉缓存全部条件实例，**条件实现禁止保存玩家级可变字段**）、`ConditionFactory`、`PlayerHelper.getConditionCount`
+- **`CountingModule` 启动强校验提醒**：`CountingModule.initEventTypes()` 在类加载期遍历所有 `countType == 2` 的 `ConditionTypeEnum`，若未找到对应 `@ConditionType` 实现类会直接抛 `IllegalArgumentException`；同时 `CountingModule` 覆写了 `processOrder() = EVENT_PROCESS_ORDER_HIGH`，确保事件发生时先累加计数、后触发任务条件判断。
 
 ## 4. 反例与回归
 
