@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-11-24 expiresAt:2027-05 -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 anchors:game/src/main/java/cn/game/games/net/game/handler/GameBaseHandler.java,game/src/main/java/cn/game/games/cache/base/DbEntity.java,login/src/main/java/cn/game/login/net/clientpacket/vertx/VertxRouterConfig.java,core/src/main/java/cn/game/core/cache/CacheType.java -->
 # 高频开发实战配方 (Dev Recipes)
 
 > **定位**：补齐常规编码规范之外的端到端“照着做即可编译闭环”实操配方，涵盖：**新增常规功能最小闭环**、**独立表 `DbEntity` 持久化**、**`LoginServer` HTTP 路由**、**`RedisUtil`/`LockUtil`/`CacheType`** 与 **GM Web 控制台自定义面板**。所有类名与签名均已按当前源码核实。

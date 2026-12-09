@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 anchors:game/src/main/java/cn/game/games/core/BasePlayerModule.java,game/src/main/java/cn/game/games/net/game/gm/GmDispatcher.java,game/src/main/java/cn/game/games/net/game/gm/hotupdate/CodeHotUpdateManager.java,game/src/main/java/cn/game/games/net/game/gm/repair/patch/HotRepairPatchRegistry.java -->
 # 业务模块全景地图 (Module Map)
 
 > **用途**：帮助首次接触本项目的开发者与 AI 快速定位 `GameServer`、`CrossServer` 与 `LoginServer` 的业务归属、核心类入口、持久化形态与跨服边界，避免盲目全仓扫描。

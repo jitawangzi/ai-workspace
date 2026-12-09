@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 anchors:pom.xml,hotupdate-agent/pom.xml -->
 # 项目概览 (Project Summary)
 
 ## 1. 项目背景

@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 anchors:pom.xml -->
 # 项目工具与仓库边界
 
 > 底层测试夹具、打包/增量复审导出参数、失败现场清理及历史性能测量细节已拆分至按需文档 [tooling-reference.md](tooling-reference.md)。
@@ -37,7 +37,7 @@ mvn -B '-DskipTests' test-compile
 | `java-tests` | test | reactor 全量 Maven 测试（运行前审查环境依赖，不默认用于每次任务） |
 | `workspace-syntax` | compile | 本工作区脚本 PowerShell 解析、JSON 与 Profile Schema 校验 |
 | `workspace-script-tests` | test | 临时 Git 仓库同步行为、真实 Java classpath 加载及 `gm-panel-check` 结构门禁正反例回归 |
-| `workspace-contract` | test | 目录、文档链接、知识完备性、项目适配与安装投影一致性 |
+| `workspace-contract` | test | 目录、文档链接、知识完备性、`context-meta` 源码 `anchors` 存在性硬门禁与过期软提醒、项目适配与安装投影一致性 |
 | `sop-tests` | test | 自动发现引擎全部测试套件（混合 VCS 回归需 `svn`/`svnadmin`） |
 | `module-acceptance-platform` | test | 进程内模块双轨验收引擎（`CONTRACT` + `MATRIX_SCAN`）与已注册模块套件回归 |
 | `gm-panel-check` | test | 静态校验 `gm-console/panels/*.html` 文件名、元数据与分类白名单、业务页四段式结构、`@gm-panel-coverage` 声明与实现交叉核验（`-StrictCoverage`）、JS 语法与三主题色值 |

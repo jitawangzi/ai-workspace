@@ -1,3 +1,4 @@
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 anchors:game/src/main/java/cn/game/games/net/game/handler/GameBaseHandler.java,game/src/main/java/cn/game/games/net/game/helper/PlayerHelper.java,game/src/main/java/cn/game/games/net/game/helper/ServerHelper.java,core/src/main/java/cn/game/core/util/AsyncUtils.java,util/src/main/java/cn/game/util/DateUtil.java -->
 > 迁移说明：保留旧项目的完整架构、API、事件、GM、物品与条件知识。旧示例仅说明调用形态；新增代码的注释、日志和持久化验证统一遵循 [coding-style.md](coding-style.md)，任务流程遵循根 AGENTS.md。API 签名以当前源码为准。
 
 # ai-coding.md

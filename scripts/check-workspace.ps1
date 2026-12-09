@@ -175,6 +175,71 @@ if ($Mode -eq 'Syntax') {
     foreach ($name in @('project-summary.md','coding-style.md','business-logic-pattern.md','project-tooling.md')) {
         Assert-Contract ((Get-Content -LiteralPath (Join-Path $aiRoot "context/$name") -First 1) -match '^<!-- context-meta .*reviewedAt:.*expiresAt:') "Missing freshness metadata: $name"
     }
+    # 校验所有 context 文档头部声明的 anchors 源码锚点存在性（硬门禁），并对晚于 reviewedAt 的源码变更输出只读软提醒（不阻断）。
+    $hostRootPrefix = $hostRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    $protocolRoot = Join-Path $hostRoot 'protocol'
+    $specsRoot = Join-Path $aiRoot 'specs'
+    $hasProtocolGit = Test-Path -LiteralPath (Join-Path $protocolRoot '.git')
+    $hasAiWorkspaceGit = Test-Path -LiteralPath (Join-Path $aiRoot '.git')
+    $hasSpecsGit = Test-Path -LiteralPath (Join-Path $specsRoot '.git')
+    $anchorDateCache = @{}
+    foreach ($contextDoc in (Get-ChildItem -LiteralPath (Join-Path $aiRoot 'context') -Recurse -File -Filter '*.md')) {
+        $firstLine = [string](Get-Content -LiteralPath $contextDoc.FullName -TotalCount 1)
+        if ($firstLine -notmatch '^<!--\s*context-meta\s+(.+?)\s*-->') { continue }
+        $metaBody = $Matches[1].Trim()
+        $docRel = [IO.Path]::GetRelativePath($aiRoot, $contextDoc.FullName).Replace('\', '/')
+        $reviewedAt = if ($metaBody -match '\breviewedAt:(\d{4}-\d{2}-\d{2})\b') { $Matches[1] } else { '' }
+        if ($metaBody -notmatch '\banchors:') { continue }
+        # 防止 anchors: 写空值、重复声明或逗号后带空格/用空格分隔导致后续锚点被静默截断。
+        $metaTokens = @($metaBody -split '\s+' | Where-Object { -not [string]::IsNullOrEmpty($_) })
+        foreach ($token in $metaTokens) {
+            Assert-Contract ($token -match '^[A-Za-z][A-Za-z0-9_-]*:[^\s]+$') "Malformed context-meta token in $($docRel) (check empty value or stray whitespace in anchors): $token"
+        }
+        $anchorTokens = @($metaTokens | Where-Object { $_ -like 'anchors:*' })
+        Assert-Contract ($anchorTokens.Count -eq 1) "Expected single anchors entry in $($docRel)"
+        $anchorSpec = $anchorTokens[0].Substring('anchors:'.Length)
+        foreach ($rawAnchor in ($anchorSpec -split ',')) {
+            $anchor = $rawAnchor.Trim().Replace('\', '/')
+            Assert-Contract (-not [string]::IsNullOrEmpty($anchor)) "Empty context anchor in $($docRel)"
+            $anchorFullPath = [IO.Path]::GetFullPath((Join-Path $hostRoot $anchor))
+            Assert-Contract ($anchorFullPath.StartsWith($hostRootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) "Context anchor escapes host root in $($docRel): $anchor"
+            Assert-Contract (Test-Path -LiteralPath $anchorFullPath -PathType Leaf) "Broken context anchor in $($docRel): $anchor"
+            if ([string]::IsNullOrEmpty($reviewedAt)) { continue }
+            $normalizedRel = [IO.Path]::GetRelativePath($hostRoot, $anchorFullPath).Replace('\', '/')
+            if (-not $anchorDateCache.ContainsKey($normalizedRel)) {
+                $repoDir = $hostRoot
+                $repoRel = $normalizedRel
+                $canQueryGit = $true
+                if ($normalizedRel.StartsWith('protocol/', [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $canQueryGit = $hasProtocolGit
+                    $repoDir = $protocolRoot
+                    $repoRel = $normalizedRel.Substring('protocol/'.Length)
+                } elseif ($normalizedRel.StartsWith('.ai-workspace/specs/', [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $canQueryGit = $hasSpecsGit
+                    $repoDir = $specsRoot
+                    $repoRel = $normalizedRel.Substring('.ai-workspace/specs/'.Length)
+                } elseif ($normalizedRel.StartsWith('.ai-workspace/', [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $canQueryGit = $hasAiWorkspaceGit
+                    $repoDir = $aiRoot
+                    $repoRel = $normalizedRel.Substring('.ai-workspace/'.Length)
+                }
+                if (-not $canQueryGit) {
+                    $anchorDateCache[$normalizedRel] = ''
+                } else {
+                    $commitDate = [string](& git -C $repoDir log -1 --format=%cs -- $repoRel 2>$null | Select-Object -First 1)
+                    if ($LASTEXITCODE -eq 0 -and $commitDate -match '^\d{4}-\d{2}-\d{2}$') {
+                        $anchorDateCache[$normalizedRel] = $commitDate
+                    } else {
+                        $anchorDateCache[$normalizedRel] = ''
+                    }
+                }
+            }
+            $lastChanged = $anchorDateCache[$normalizedRel]
+            if (-not [string]::IsNullOrEmpty($lastChanged) -and [string]::CompareOrdinal($lastChanged, $reviewedAt) -gt 0) {
+                Write-Output "INFO: stale context anchor in $($docRel): reviewedAt=$reviewedAt, anchor=$normalizedRel changedAt=$lastChanged"
+            }
+        }
+    }
     foreach ($repo in @($aiRoot,(Join-Path $aiRoot 'specs'))) {
         foreach ($relative in @('commit.cmd','pull.cmd','scripts/sync-repository.ps1')) {
             Assert-Contract (Test-Path -LiteralPath (Join-Path $repo $relative) -PathType Leaf) "Missing sync entry: $repo/$relative"
