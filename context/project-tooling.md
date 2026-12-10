@@ -50,7 +50,20 @@ mvn -B '-DskipTests' test-compile
 
 - **JUnit 5 报告门禁**：Java Profile 通过 `scripts/run-java-tests.ps1` 调用 Surefire 3.5.2（避免默认 2.12.4 跳过 JUnit 5），核对本轮新生成 XML，零执行/全跳过/失败均不通过；定向验证可传 `-Project` / `-Test` / `-ExpectedTestsFile <JSON>`。
 - **适用边界**：`workspace-*` 仅适用于只改工作流资料/脚本的任务，不能替代 Java 编译或行为测试。
-- **T4 宿主门禁与适用边界**：[verification-commands.json](verification-commands.json) 的 `tierGates.T4.requiredBatches` 声明 `gm-panel-check` 与 `live-acceptance`。**适用范围**：`T4` 适用于具备业务测试页与模块双轨验收套件的业务功能开发；纯底层/跨模块基础改造按 `T3` 执行。因 `live-acceptance` 按模块传参，在 PowerShell 内以 `& ./ai-sop.ps1 Task -Operation Run ... -Batch live-acceptance` 执行（跨多模块时可传 `-ModuleId '0x15,0x16'`）；`ai-sop.ps1 Doctor` 输出 `WARN: ... unmapped requiredBatches=live-acceptance` 属预期行为（由 `ad-hoc Task Run -Batch` 提供证据）。
+- **T4 宿主门禁与适用边界**：[verification-commands.json](verification-commands.json) 的 `tierGates.T4.requiredBatches` 声明 `gm-panel-check` 与 `live-acceptance`。**适用范围**：`T4` 为具备业务测试页与模块双轨验收套件的**常规业务功能 0→1 完整交付主力**；无单一模块号/业务测试台的纯底层或跨模块基础改造按 `T3` 执行。因 `live-acceptance` 按模块传参，在 PowerShell 内以 `& ./ai-sop.ps1 Task -Operation Run ... -Batch live-acceptance` 执行（跨多模块时可传 `-ModuleId '0x15,0x16'`）；`ai-sop.ps1 Doctor` 输出 `WARN: ... unmapped requiredBatches=live-acceptance` 属预期行为（由 `ad-hoc Task Run -Batch` 提供证据）。
+
+### 3.1 T1–T4 本工程选档与存量验收资产增量同步规则
+
+- **全档位三层质量基石与 T1 补账铁律**：本工程坚持**「规格/文档驱动开发 → 测试用例保底 → T4 验收资产（GM 测试页 + 双轨验收套件）加固质量」**；**任何档位最终都须保持三类资产同步不腐烂（无免同步档位）**。`T1` 仅用于等客户端联调/QA 测 Bug 等抢时效场景，属于**先急交付、后补账**：允许当次先不改文档/用例/验收资产，但凡改动影响了三类资产，**必须**在 `Complete` 前用 `AddFollowUp` 明确记清欠项并在联调/急修结束后补齐同步与 `CloseFollowUp`；`T2`/`T3`/`T4` 须在当次完成同步。未指定档位默认 `T2`，**不自行升降档**；但动刀前 AI 须先按任务性质与下方探查判断是否更适合 `T3`（纯底座重设计）或 `T4`（业务功能 0→1 完整交付）并主动建议，确认后严格执行对应流程与门禁。
+- **T2 改前轻量探查（只读速查，不增审批门禁）**：
+  1. **存量资产盘点**：核对目标模块已有规格（`01`/`06`/`05`）、业务单测，以及是否已存在 `gm-console/panels/*.html`（按 `@gm-panel.modules` 或模块名检索）与 `game/src/main/java/cn/game/games/net/game/gm/acceptance/suites/*AcceptanceSuite.java`（及独立 `<Feature>ModuleAcceptanceTest.java`）；
+  2. **高危止损信号**：检查是否命中新增多态类型/配置结构、公共分发路由变更、共享持久化结构与反序列化兼容、跨服拓扑变更或公共入口插分支；若明显超出 T2 安全线，先向用户提示风险并建议升 `T3`/`T4`。
+- **T2/T3 已有验收资产增量同步（已有才同步、无则不强建，不拖成 T4）**：
+  - 改动涉及协议字段、错误码、模块展示状态或造数入口，且该模块**已存在** `gm-console/panels/<id>.html` → 同步更新测试页并运行 `-Profile gm-panel-check`（秒级静检，不起真服）；
+  - 改动涉及业务校验、计算公式、限购重置或新增多态分支，且该模块**已存在** `*AcceptanceSuite.java` → 同步更新 `CONTRACT` 断言或 `getDeclaredBranches()` 并运行对应进程内 JUnit `<Feature>ModuleAcceptanceTest`；
+  - 模块尚未建立 GM 测试页或双轨验收套件时，**T2/T3 不强行新建**（首次新建完整验收资产走 `T4` 或按需手动调用 `feature-acceptance-gate` 模式 B）；
+  - 若改动涉及跨服 RPC 或大范围正式配表逻辑，不在 T2 强塞真服集群门禁，但须在交付报告中显式提示可按需补跑 `run-live-module-acceptance.ps1` 或调用 `feature-acceptance-gate` 模式 B；
+  - T2 完成前的 `RecordSync` 须一并注明 GM 测试页与模块验收套件的同步或“经核对无需变更 / 本模块暂无”结论。
 
 ## 4. 常用开发与测试脚本
 
