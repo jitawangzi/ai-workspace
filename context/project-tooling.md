@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-11 expiresAt:2027-06 anchors:pom.xml,gm-console/panels,game/src/main/java/cn/game/games/net/game/gm/acceptance/suites -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-11 expiresAt:2027-06 anchors:pom.xml,gm-console/panels/shop.html,game/src/main/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptanceEngine.java,game/src/test/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptancePlatformTest.java -->
 # 项目工具与仓库边界
 
 > 底层测试夹具、打包/增量复审导出参数、失败现场清理及历史性能测量细节已拆分至按需文档 [tooling-reference.md](tooling-reference.md)。
