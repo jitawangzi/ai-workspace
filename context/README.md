@@ -16,7 +16,7 @@
 | [project-summary.md](project-summary.md) | 工程全景、七模块与外部目录、JDK 21、虚拟线程与保存模型 |
 | [coding-style.md](coding-style.md) | Part A 可迁移经验 + Part B 本项目 API、日志、异常与持久适配 |
 | [business-logic-pattern.md](business-logic-pattern.md) | 状态、周期、奖励和性能的共性设计原则 |
-| [project-tooling.md](project-tooling.md) | Maven 编译、验证 Profile、多 Agent 审核约定与五仓 Git 归属 |
+| [project-tooling.md](project-tooling.md) | Maven 编译、验证 Profile、T1–T4 存量验收资产同步、多 Agent 审核约定与五仓 Git 归属 |
 
 ## 二、按任务意图路由（按需加载：先命中再读，避免盲搜源码）
 
