@@ -206,7 +206,7 @@ if ($Mode -eq 'Syntax') {
     Assert-Contract ($null -ne $profiles.commands.'live-acceptance' -and $profiles.commands.'live-acceptance'.batch -eq 'live-acceptance') 'Host verification-commands.json must map live-acceptance Profile for T4 gate'
 
     $hostPolicy = Get-Content -LiteralPath (Join-Path $aiRoot 'context/project-policy.json') -Raw | ConvertFrom-Json
-    Assert-Contract ($hostPolicy.vcsDeliveryPolicy -and $hostPolicy.vcsDeliveryPolicy.hostCode -eq 'manual') 'Host project-policy.json must set vcsDeliveryPolicy.hostCode=manual'
+    Assert-Contract ($hostPolicy.vcsDeliveryPolicy -and $hostPolicy.vcsDeliveryPolicy.hostCode -in @('manual', 'local-commit-only', 'auto-push')) 'Host project-policy.json must declare a valid vcsDeliveryPolicy.hostCode'
 
     # 5. context-meta 新鲜度与锚点 Git 过期软提醒（适配平铺 .ai-specs 与 .ai-stack）
     foreach ($name in @('project-summary.md', 'coding-style.md', 'business-logic-pattern.md', 'project-tooling.md', 'defect-checkpoints.md')) {

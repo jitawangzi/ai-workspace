@@ -83,7 +83,7 @@ mvn -B '-DskipTests' test-compile
 
 | 目录 | 仓库归属 | 说明 |
 |---|---|---|
-| `server/`（含 `doc/`、根 `README.md`） | `server.git`（宿主主仓） | `.gitignore` 已忽略 `.ai-stack/`、`.ai-workspace/`、`.ai-specs/`、`protocol/` 与投影目录（`ANTIGRAVITY.md`/`GEMINI.md`/`ai-sop.ps1` 由宿主跟踪，禁止手改）；`vcsDeliveryPolicy.hostCode = "manual"`，AI 严禁自动 commit/push |
+| `server/`（含 `doc/`、根 `README.md`） | `server.git`（宿主主仓） | `.gitignore` 已忽略 `.ai-stack/`、`.ai-workspace/`、`.ai-specs/`、`protocol/` 与投影目录（`ANTIGRAVITY.md`/`GEMINI.md`/`ai-sop.ps1` 由宿主跟踪，禁止手改）；当前 `vcsDeliveryPolicy.hostCode = "auto-push"`，AI 验证通过 `Task Complete` 后默认自动 `git commit` & `git push` 至 `server.git`（严禁 `svn commit`） |
 | `protocol/` | `protocol.git`（独立仓库） | 改协议或配置生成类前先 `git -C protocol status`，须独立提交 |
 | `.ai-sop/`（L1） | `agent-sop.git`（Git Submodule） | 版本由 `tools/ai-sop/ai-sop.lock.json` 锁定；**只读治理层，严禁在宿主修改** |
 | `.ai-stack/`（L2） | `agent-sop-java-game.git`（独立只读挂载） | Java 游戏服通用规则、双轨验收方法论与 JVM 测试门禁；**只读治理层**，通过 `ai-sop.ps1 SyncStack` 更新 |

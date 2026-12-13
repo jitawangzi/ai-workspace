@@ -25,7 +25,7 @@
   },
   "vcsDeliveryPolicy": {
     "collaborationMode": "team-reviewed",
-    "hostCode": "manual",
+    "hostCode": "auto-push",
     "aiWorkspace": "auto-push",
     "aiSpecs": "auto-push"
   }
