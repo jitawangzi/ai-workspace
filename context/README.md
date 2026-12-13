@@ -1,22 +1,25 @@
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-14 expiresAt:2027-06 -->
 # 共享项目知识索引（AI 开发唯一知识真源 / SSOT）
 
 本目录保存本 Java 游戏服务端面向 AI 开发的领域知识、架构约束、模块地图与实战配方。
 
-- **边界铁律（AI-First SSOT）**：
-  - **`.ai-workspace/context/`（本目录）** = AI 日常开发的**唯一工程与业务知识真源**；
-  - **`.ai-workspace/specs/`** = 具体功能/大类专项的活规格、任务与验证证据（[功能规格索引](../specs/README.md)）；
-  - **宿主 `doc/`** = 面向人类研发/运维的部署指南、在线热修手册、历史专项加固档案与阶段性全景汇读本（AI 仅在做部署/热更/支付加固等专项时按需查阅，日常编码规范与 API 配方一律以本目录 + 当前源码为准，不再与 `doc/` 双边同步）；
-  - **`.ai-sop/`** = 跨项目通用流程引擎（宿主根 [AGENTS.md](../../AGENTS.md)；默认 T2，人工指定优先；T1/T2 无独立审核，T3/T4 按引擎规范执行，其中 T4 额外强制宿主 `tierGates.T4.requiredBatches` 验收硬门禁）。
-- **项目全景与多仓边界**：[项目根 README](../../README.md) · [工作区说明](../README.md) · [功能规格索引](../specs/README.md)
+- **边界铁律（AI-First SSOT / 三层平铺）**：
+  - **`.ai-sop/`（L1）** = 跨项目通用流程引擎（宿主根 [AGENTS.md](../../AGENTS.md)；默认 T2，人工指定优先；T1/T2 无独立审核，T3/T4 按引擎规范执行，其中 T4 额外强制宿主 `tierGates.T4.requiredBatches` 验收硬门禁）；
+  - **`.ai-stack/`（L2）** = Java 游戏服务端通用编码规范、架构原则、17 项缺陷模式库、双轨验收方法论与 JVM 测试执行器（只读挂载）；
+  - **`.ai-workspace/context/`（L3，本目录）** = 本服 AI 日常开发的**唯一项目工程与业务知识真源**；
+  - **`.ai-specs/`（动态规格层）** = 具体功能/大类专项的活规格、任务与验证证据（[功能规格索引](../../.ai-specs/README.md)）；
+  - **宿主 `doc/`** = 面向人类研发/运维的部署指南、在线热修手册、历史专项加固档案与阶段性全景汇读本（AI 仅在做部署/热更/支付加固等专项时按需查阅，日常编码规范与 API 配方一律以本目录 + `.ai-stack/rules/` + 当前源码为准，不再与 `doc/` 双边同步）。
+- **项目全景与多仓边界**：[项目根 README](../../README.md) · [工作区说明](../README.md) · [功能规格索引](../../.ai-specs/README.md)
 
 ## 一、始终加载（精简核心，每次开发任务必读）
 
 | 文档 | 内容 |
 |---|---|
 | [project-summary.md](project-summary.md) | 工程全景、七模块与外部目录、JDK 21、虚拟线程与保存模型 |
-| [coding-style.md](coding-style.md) | Part A 可迁移经验 + Part B 本项目 API、日志、异常与持久适配 |
-| [business-logic-pattern.md](business-logic-pattern.md) | 状态、周期、奖励和性能的共性设计原则 |
-| [project-tooling.md](project-tooling.md) | Maven 编译、验证 Profile、T1–T4 存量验收资产同步、多 Agent 审核约定与五仓 Git 归属 |
+| [coding-style.md](coding-style.md) | 继承 L2 [coding-style-base.md](../../.ai-stack/rules/coding-style-base.md) + 本服 API、日志、异常与持久适配 |
+| [business-logic-pattern.md](business-logic-pattern.md) | 继承 L2 [architecture-principles.md](../../.ai-stack/rules/architecture-principles.md) + 本服模块与专题路由 |
+| [project-tooling.md](project-tooling.md) | Maven 编译、验证 Profile、T1–T4 存量验收资产同步、多 Agent 审核约定与多仓 Git 归属 |
+| [project-policy.json](project-policy.json) | 本服生产路径保护、私有高危触发器与 `vcsDeliveryPolicy` 交付策略 |
 
 ## 二、按任务意图路由（按需加载：先命中再读，避免盲搜源码）
 
@@ -41,7 +44,7 @@
 | **编写模拟客户端场景、使用白盒 SDK 或模块双轨验收（CONTRACT + MATRIX_SCAN）** | [client-test.md](client-test.md)、[module-acceptance-tester](../skills/module-acceptance-tester/SKILL.md) |
 | **T3/T4 业务调试、测试台生成与全量双轨验收提示词模板** | [gm-acceptance-prompts.md](gm-acceptance-prompts.md) |
 | **执行上层测试/验收闭环编排（串联测试台 + 双轨扫描 + 返工闭环）** | [feature-acceptance-gate](../skills/feature-acceptance-gate/SKILL.md) |
-| **执行高风险逻辑审计（`logic-auditor`）** | [logic-audit-game-server.md](logic-audit-game-server.md) |
+| **执行高风险逻辑审计（`logic-auditor`）** | [defect-checkpoints.md](defect-checkpoints.md) · [defect-catalog.md](../../.ai-stack/rules/defect-catalog.md)（兼容入口：[logic-audit-game-server.md](logic-audit-game-server.md)） |
 | **确认验证 Profile 副作用边界、联调运行实例、保存完整性或底层诊断工具** | [verification-effects.md](verification-effects.md)、[runtime-verification.md](runtime-verification.md)、[state-integrity-testing.md](state-integrity-testing.md)、[tooling-reference.md](tooling-reference.md) |
 | **并行开发副本、跨机器 Suspend/Resume 或实际发布/灰度/恢复演练** | [parallel-development.md](../workflows/parallel-development.md)、[release-recovery.md](../workflows/release-recovery.md) |
 

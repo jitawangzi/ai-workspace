@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
     在真实服务器集群环境 (GameServer + CrossServer + LoginServer) 中运行一个或多个模块的双轨自动化验收套件。
@@ -6,8 +6,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)]
-    [string[]]$ModuleId,
+    [string[]]$ModuleId = @(),
 
     [ValidateSet('CONTRACT', 'MATRIX_SCAN', 'ALL')]
     [string]$Mode = 'ALL',
@@ -52,6 +51,84 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $hostRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+. (Join-Path $hostRoot '.ai-sop/scripts/hidden-process.ps1')
+
+function Resolve-AcceptanceTargetFromSpec {
+    <#
+    .SYNOPSIS
+        未显式传入 -ModuleId 时，从 $env:AI_SOP_SPEC_DIR/06_design_contract.md 解析结构化 acceptance-target 注释块。
+    #>
+    $specDir = [string]$env:AI_SOP_SPEC_DIR
+    if ([string]::IsNullOrWhiteSpace($specDir) -or -not (Test-Path -LiteralPath $specDir -PathType Container)) {
+        throw "LIVE_ACCEPTANCE_TARGET_SPEC_DIR_MISSING: 未显式传入 -ModuleId 且环境变量 AI_SOP_SPEC_DIR 未设置或目录不存在（'$specDir'）。请显式传入 -ModuleId，或通过 SOP Task Run -Profile live-acceptance 在含 06_design_contract.md 的功能任务中运行。"
+    }
+    $contractPath = Join-Path $specDir '06_design_contract.md'
+    if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) {
+        throw "LIVE_ACCEPTANCE_CONTRACT_MISSING: 未找到设计契约文件 '$contractPath'，无法解析 acceptance-target。"
+    }
+    $content = [System.IO.File]::ReadAllText($contractPath)
+    $match = [regex]::Match($content, '<!--\s*acceptance-target:\s*(\{[^\r\n]*\})\s*-->')
+    if (-not $match.Success) {
+        throw "LIVE_ACCEPTANCE_TARGET_BLOCK_MISSING: '$contractPath' 中未声明单行 <!-- acceptance-target: {`"moduleIds`":[...],`"expectedPanelFiles`":[...],`"includeLogin`":false} --> 块。"
+    }
+    $jsonText = $match.Groups[1].Value
+    try {
+        $parsed = ConvertFrom-Json -InputObject $jsonText -ErrorAction Stop
+    } catch {
+        throw "LIVE_ACCEPTANCE_TARGET_JSON_INVALID: '$contractPath' 中的 acceptance-target JSON 解析失败: $($_.Exception.Message)"
+    }
+    if ($null -eq $parsed -or $null -eq $parsed.moduleIds) {
+        throw "LIVE_ACCEPTANCE_TARGET_MODULES_EMPTY: '$contractPath' 中的 acceptance-target 缺少必填字段 moduleIds。"
+    }
+    $modList = [System.Collections.Generic.List[string]]::new()
+    foreach ($m in @($parsed.moduleIds)) {
+        if ($m -isnot [string] -or [string]::IsNullOrWhiteSpace($m)) {
+            throw "LIVE_ACCEPTANCE_TARGET_MODULES_INVALID: '$contractPath' 中的 moduleIds 必须为非空字符串数组。"
+        }
+        $modList.Add($m.Trim())
+    }
+    if ($modList.Count -eq 0) {
+        throw "LIVE_ACCEPTANCE_TARGET_MODULES_EMPTY: '$contractPath' 中的 moduleIds 不能为空数组。"
+    }
+
+    $panelList = [System.Collections.Generic.List[string]]::new()
+    if ($null -ne $parsed.PSObject.Properties['expectedPanelFiles'] -and $null -ne $parsed.expectedPanelFiles) {
+        foreach ($pf in @($parsed.expectedPanelFiles)) {
+            if ($pf -isnot [string] -or [string]::IsNullOrWhiteSpace($pf)) {
+                throw "LIVE_ACCEPTANCE_TARGET_PANELS_INVALID: '$contractPath' 中的 expectedPanelFiles 必须为字符串数组。"
+            }
+            $panelList.Add($pf.Trim())
+        }
+    }
+
+    $incLogin = $false
+    if ($null -ne $parsed.PSObject.Properties['includeLogin'] -and $null -ne $parsed.includeLogin) {
+        if ($parsed.includeLogin -isnot [bool]) {
+            throw "LIVE_ACCEPTANCE_TARGET_INCLUDE_LOGIN_INVALID: '$contractPath' 中的 includeLogin 必须为布尔值。"
+        }
+        $incLogin = [bool]$parsed.includeLogin
+    }
+
+    return [pscustomobject]@{
+        ContractPath       = $contractPath
+        ModuleIds          = $modList.ToArray()
+        ExpectedPanelFiles = $panelList.ToArray()
+        IncludeLogin       = $incLogin
+    }
+}
+
+$explicitModules = @($ModuleId | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+if ($explicitModules.Count -eq 0) {
+    $specTarget = Resolve-AcceptanceTargetFromSpec
+    $ModuleId = $specTarget.ModuleIds
+    if (-not $PSBoundParameters.ContainsKey('ExpectedPanelFile') -and $specTarget.ExpectedPanelFiles.Count -gt 0) {
+        $ExpectedPanelFile = $specTarget.ExpectedPanelFiles
+    }
+    if (-not $PSBoundParameters.ContainsKey('IncludeLogin') -and $specTarget.IncludeLogin) {
+        $IncludeLogin = $true
+    }
+    Write-Host ">>> 已从设计契约解析验收靶点 ($($specTarget.ContractPath)): moduleIds=[$($ModuleId -join ', ')], expectedPanelFiles=[$($ExpectedPanelFile -join ', ')], includeLogin=$IncludeLogin" -ForegroundColor Cyan
+}
 
 function Resolve-ModuleIdInt([string]$Raw) {
     $trimmed = $Raw.Trim()
@@ -222,7 +299,7 @@ function Start-ClusterProcess([string]$App, [string]$NodeId, [string]$LogDir) {
         $NodeId
     )
     Write-Host ">>> 启动真实服务节点 [$App : $NodeId] (日志: $outLog)..." -ForegroundColor Cyan
-    return Start-Process -FilePath 'java' -ArgumentList $javaArgs -WorkingDirectory $workDir -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru
+    return Start-AiSopHiddenProcess -FilePath 'java' -ArgumentList $javaArgs -WorkingDirectory $workDir -RedirectStandardOutput $outLog -RedirectStandardError $errLog -CloseStandardInput -Label "live-acceptance-$App" -PassThru
 }
 
 function Assert-PortAvailable([int]$Port) {
@@ -311,7 +388,7 @@ function Remove-OldRuntimeDirs([string]$RuntimeRoot, [string]$KeepPath, [int]$Ke
 }
 
 $expectedPanelList = Resolve-ExpectedPanelFiles $ExpectedPanelFile
-$spawnedProcesses = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
+$spawnedProcesses = [System.Collections.Generic.List[object]]::new()
 $pGame = $null
 $pLogin = $null
 $runtimeRoot = Join-Path $hostRoot '.ai-workspace\.runtime\live-acceptance'
@@ -513,11 +590,12 @@ try {
     exit 0
 } finally {
     foreach ($proc in $spawnedProcesses) {
-        if ($proc -and -not $proc.HasExited) {
+        if ($null -ne $proc) {
             try {
-                Write-Host ">>> 停止本轮自动拉起的服务进程 PID=$($proc.Id)..." -ForegroundColor DarkGray
-                Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-                $proc.WaitForExit(10000) | Out-Null
+                if (-not $proc.HasExited) {
+                    Write-Host ">>> 停止本轮自动拉起的服务进程 PID=$($proc.Id)..." -ForegroundColor DarkGray
+                }
+                $proc.Dispose()
             } catch {}
         }
     }

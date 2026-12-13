@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 # 用隔离 Git 仓库和真实 Java 类加载验证同步脚本及客户端 classpath，不启动游戏服务。
 $ErrorActionPreference='Stop'
 $hostRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -69,7 +69,32 @@ try {
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'gm-panel-check.tests.ps1')
     Assert ($LASTEXITCODE -eq 0) 'gm-panel-check regression tests failed'
 
-    Write-Output 'PASS: staged-only commit/push, dirty pull rejection, clean fast-forward, current util bytecode priority and gm-panel-check regressions'
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'java-test-evidence.tests.ps1')
+    Assert ($LASTEXITCODE -eq 0) 'java-test-evidence compatibility tests failed'
+
+    # 校验无参 live-acceptance 脚本在缺失/非法 acceptance-target 时严格 fail-closed
+    $liveScript = Join-Path $PSScriptRoot 'run-live-module-acceptance.ps1'
+    $savedSpecDir = $env:AI_SOP_SPEC_DIR
+    try {
+        $env:AI_SOP_SPEC_DIR = ''
+        $noEnvOut = (& pwsh -NoProfile -File $liveScript 2>&1) | Out-String
+        Assert ($LASTEXITCODE -ne 0 -and $noEnvOut -match 'LIVE_ACCEPTANCE_TARGET_SPEC_DIR_MISSING') "Expected fail-closed when AI_SOP_SPEC_DIR missing: $noEnvOut"
+
+        $fakeSpecDir = Join-Path $fixture 'fake-spec'
+        [IO.Directory]::CreateDirectory($fakeSpecDir) | Out-Null
+        $env:AI_SOP_SPEC_DIR = $fakeSpecDir
+        [IO.File]::WriteAllText((Join-Path $fakeSpecDir '06_design_contract.md'), "# Demo`n<!-- acceptance-target: {bad json} -->`n")
+        $badJsonOut = (& pwsh -NoProfile -File $liveScript 2>&1) | Out-String
+        Assert ($LASTEXITCODE -ne 0 -and $badJsonOut -match 'LIVE_ACCEPTANCE_TARGET_JSON_INVALID') "Expected fail-closed on invalid acceptance-target JSON: $badJsonOut"
+
+        [IO.File]::WriteAllText((Join-Path $fakeSpecDir '06_design_contract.md'), "# Demo`n<!-- acceptance-target: {`"moduleIds`":[],`"expectedPanelFiles`":[],`"includeLogin`":false} -->`n")
+        $emptyModOut = (& pwsh -NoProfile -File $liveScript 2>&1) | Out-String
+        Assert ($LASTEXITCODE -ne 0 -and $emptyModOut -match 'LIVE_ACCEPTANCE_TARGET_MODULES_EMPTY') "Expected fail-closed on empty moduleIds: $emptyModOut"
+    } finally {
+        $env:AI_SOP_SPEC_DIR = $savedSpecDir
+    }
+
+    Write-Output 'PASS: staged-only commit/push, dirty pull rejection, clean fast-forward, current util bytecode priority, gm-panel-check, java-test-evidence and live-acceptance target parsing regressions'
 } finally {
     $physical=Resolve-PhysicalPathIdentity $fixture
     $temp=(Resolve-PhysicalPathIdentity ([IO.Path]::GetTempPath())).TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar

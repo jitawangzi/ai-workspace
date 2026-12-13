@@ -1,38 +1,45 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-    显式使用支持 JUnit 5 的 Surefire 执行测试，拒绝零执行和旧报告。
+    兼容薄转发垫片：保留历史参数签名并委托第 2 层 .ai-stack/scripts/run-jvm-tests.ps1 执行 JVM 测试与防假绿门禁。
 .PARAMETER Project
-    可选 reactor 模块，传入时同时编译依赖。
+    可选 Maven reactor 模块，传入时同时编译依赖。
 .PARAMETER Test
     可选 Surefire 测试选择器；省略时执行所选模块的全部测试。
 .PARAMETER ExpectedTestsFile
     可选 JSON 目标清单；逐项核对完整类名或完整类名#方法名在本轮报告中实际执行。
 #>
 [CmdletBinding()]
-param([string]$Project,[string]$Test,[string]$ExpectedTestsFile)
-$ErrorActionPreference='Stop'
-. (Join-Path $PSScriptRoot 'java-test-evidence.ps1')
-$expectedTests = @(Read-ExpectedJavaTests -Path $ExpectedTestsFile)
-$hostRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-[xml]$pom=Get-Content -LiteralPath (Join-Path $hostRoot 'pom.xml') -Raw
-$modules=@($pom.project.modules.module | ForEach-Object { [string]$_ })
-function Get-TestReports {
-    foreach ($module in $modules) {
-        $dir=Join-Path $hostRoot "$module/target/surefire-reports"
-        if (Test-Path -LiteralPath $dir) { Get-ChildItem -LiteralPath $dir -File -Filter 'TEST-*.xml' }
-    }
+param(
+    [string]$Project,
+    [string]$Test,
+    [string]$ExpectedTestsFile
+)
+
+$ErrorActionPreference = 'Stop'
+$hostRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$stackRunner = Join-Path $hostRoot '.ai-stack/scripts/run-jvm-tests.ps1'
+if (-not (Test-Path -LiteralPath $stackRunner -PathType Leaf)) {
+    throw "STACK_JVM_RUNNER_MISSING: 未找到第 2 层 JVM 测试执行器: $stackRunner"
 }
-$before=@{}
-foreach ($file in Get-TestReports) { $before[$file.FullName]=$file.LastWriteTimeUtc.Ticks }
-$mavenArgs=@('-B','-DskipTests=false','-Dmaven.test.skip=false','-Dsurefire.failIfNoSpecifiedTests=false')
-if ($Project) { $mavenArgs+=@('-pl',$Project,'-am') }
-if ($Test) { $mavenArgs+="-Dtest=$Test" }
-$mavenArgs+=@('test-compile','org.apache.maven.plugins:maven-surefire-plugin:3.5.2:test')
-Push-Location $hostRoot
-try {
-    & mvn @mavenArgs
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    $evidence = Assert-JavaTestEvidence -ReportFiles @(Get-TestReports) -Before $before -ExpectedTests $expectedTests
-    Write-Output "JAVA_TESTS_PASS: executed=$($evidence.Executed) reports=$($evidence.Reports) expected=$($evidence.Expected) selector=$Test project=$Project"
-} finally { Pop-Location }
+
+$forwardArgs = [System.Collections.Generic.List[string]]::new()
+$forwardArgs.Add('-WorkspaceRoot')
+$forwardArgs.Add($hostRoot)
+if (-not [string]::IsNullOrWhiteSpace($Project)) {
+    $forwardArgs.Add('-Project')
+    $forwardArgs.Add($Project)
+}
+if (-not [string]::IsNullOrWhiteSpace($Test)) {
+    $forwardArgs.Add('-Test')
+    $forwardArgs.Add($Test)
+}
+if (-not [string]::IsNullOrWhiteSpace($ExpectedTestsFile)) {
+    $forwardArgs.Add('-ExpectedTestsFile')
+    $forwardArgs.Add($ExpectedTestsFile)
+}
+
+& $stackRunner @forwardArgs
+$exitCode = $LASTEXITCODE
+if ($null -eq $exitCode) { $exitCode = 0 }
+exit $exitCode

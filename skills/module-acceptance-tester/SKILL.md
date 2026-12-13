@@ -1,12 +1,13 @@
 ---
 name: module-acceptance-tester
-description: 模块级双轨自动化验收与多态配表矩阵扫描测试专家。在功能模块开发完成后按需独立调用，结合 .ai-workspace/specs/features/ 设计文档与源码/配表，为模块编写进程内功能契约验收（CONTRACT）与多态分支×全量配表矩阵扫描（MATRIX_SCAN）套件，并挂载至 GM Web 工作台。
+description: 模块级双轨自动化验收与多态配表矩阵扫描测试专家。在功能模块开发完成后按需独立调用，结合 .ai-specs/features/ 设计文档与源码/配表，为模块编写进程内功能契约验收（CONTRACT）与多态分支×全量配表矩阵扫描（MATRIX_SCAN）套件，并挂载至 GM Web 工作台。
 ---
 
 # Module Acceptance Tester Skill（模块级双轨验收与多态配表全集扫描专家）
 
 > **真源与工程边界约定**：
-> - 本 Skill 为本项目专属自建 Skill，**唯一真源位于 `.ai-workspace/skills/module-acceptance-tester/SKILL.md`**（随 `.ai-workspace.git` 独立版本控制，由 AI SOP 安装器投影至 `.agents/skills/`，严禁直接手改 `.agents/` 或 `.ai-sop/` 投影目录）。
+> - 本 Skill 为本项目专属自建 Skill，**唯一真源位于 `.ai-workspace/skills/module-acceptance-tester/SKILL.md`**（随 `.ai-workspace.git` 独立版本控制，由 AI SOP 安装器投影至 `.agents/skills/`，严禁直接手改 `.agents/`、`.ai-sop/` 或 `.ai-stack/` 只读目录）。
+> - **通用方法论继承**：框架无关的双轨验收模型（`CONTRACT` + `MATRIX_SCAN`）、`06_design_contract.md` 的 `<!-- acceptance-target: {...} -->` 结构化声明、三级冲突裁决（`SPEC_CODE_MISMATCH` / `DOC_DRIFT_WARNING` / `LEGACY_CODE_INFERRED`）与 2/3/0 轮熔断机制均继承自第 2 层 [dual-track-acceptance](../../../.ai-stack/skills/dual-track-acceptance/SKILL.md)；本 Skill 补充本服 `ModuleAcceptanceEngine` / `InProcessAcceptanceKit` / `CrossServer` 的具体 Java API 与运行脚手架。
 > - **独立于日常开发主流程**：本 Skill 不绑定在日常功能开发主流程中，避免拉长常规开发周期；在整个功能模块开发完毕、或需要对存量模块补充全面验收时，由开发者**手动按需唤醒**。
 > - **任务登记规则**：唤醒本 Skill 新增或修改验收套件代码时，遵循项目根目录 `AGENTS.md` 任务管理规范（未显式指定档位时默认登记 **T2** 任务，执行编译与对应套件 JUnit 验证后 `RecordSync` 并 `Task Complete`）。
 
@@ -29,7 +30,7 @@ description: 模块级双轨自动化验收与多态配表矩阵扫描测试专�
 如果只看现有 Java 代码来写断言，一旦开发人员漏写了某条业务校验（如需求规定“每日限购 3 次”或“跨天自动重置”，但代码漏写了），顺着代码写出的测试就会把错误行为当成预期放过。
 
 因此，在编写任何验收用例前，**必须执行双源交叉采集**：
-- **第一源（业务意图真源 Why & Should-Be）**：检索 `.ai-workspace/specs/features/` 下与目标模块相关的所有功能规格目录（包括模块主目录及历史增量修改目录），读取：
+- **第一源（业务意图真源 Why & Should-Be）**：检索 `.ai-specs/features/` 下与目标模块相关的所有功能规格目录（包括模块主目录及历史增量修改目录），读取：
   - `01_server_rules.md`（提取 `BR-*` 业务规则、`EX-*` 异常拦截、`AC-*` 验收标准）；
   - `06_design_contract.md` / `04_change_impact.json`（提取 `DC-*` 状态流转与持久化契约、`INV-*` 行为不变量、跨周期懒重置与写入口自愈要求）；
   - `05_test_plan.md`（参考已规划的边界场景与测试点）。
@@ -37,13 +38,13 @@ description: 模块级双轨自动化验收与多态配表矩阵扫描测试专�
 
 ### 2. 文档与代码不匹配（Spec-Code Drift）时的三级裁决铁律
 
-当对比发现 `.ai-workspace/specs/features/` 下的文档与当前 Java 源码不一致时，**严禁盲目顺从代码或盲目写无法编译的旧符号**，必须按以下三级规则裁决：
+当对比发现 `.ai-specs/features/` 下的文档与当前 Java 源码不一致时，**严禁盲目顺从代码或盲目写无法编译的旧符号**，必须按以下三级规则裁决：
 
 | 冲突等级 | 场景界定 | 强制裁决动作 |
 |---|---|---|
 | **裁决 A：疑似代码漏实现 / 违背业务规则**<br>(`SPEC_CODE_MISMATCH`) | 规格文档明确要求了某项业务校验、限购/冷却阈值、扣费/发奖公式或跨天自愈逻辑（`BR-*`/`EX-*`/`INV-*`），但当前源码漏写、写反或绕过了校验 | **坚持按规格文档的正确业务预期编写断言！**<br>1. 让该条 `CONTRACT` 或 `MATRIX_SCAN` 用例在运行时真实暴露 `SUT_FAILURE` 或 `ASSERTION_FAILED`；<br>2. 在用例标题或失败消息中显式标注：`[SPEC_CODE_MISMATCH: 依据 <Feature>/01_server_rules.md#BR-xx，规格要求...但代码实际...]`；<br>3. 严禁为了凑“100% 绿灯”而删改断言迁就 Bug。 |
 | **裁决 B：技术符号演进 / 历史文档滞后**<br>(`DOC_DRIFT_WARNING`) | 代码后续经过合法重构或 T1/T2 调整，导致类名、方法签名、协议字段名、枚举名或配表字段名演进，且当前源码与 `.proto`/XML 配表完全自洽 | **物理调用服从当前编译态代码，同步输出文档漂移告警！**<br>1. 协议构造、类引用与配表字段读取使用当前源码真实签名，确保测试套件 100% 可编译、可发包；<br>2. 在套件类头 JavaDoc 及执行汇报中输出 `[DOC_DRIFT_WARNING]` 清单，列明滞后的文档路径、条款号与当前代码真实签名。 |
-| **裁决 C：无规格文档的存量老模块**<br>(`LEGACY_CODE_INFERRED`) | `.ai-workspace/specs/features/` 下不存在该模块的任何历史规格文档 | **基于源码 + 配表 + 通用业务规范逆向推导！**<br>参照 `.ai-workspace/context/business-logic-pattern.md`（通用五步状态矩阵、周期重置、资源守恒）与 `.ai-workspace/context/ai-coding.md` 推导完整契约用例与配表扫描矩阵，不因缺少历史文档而阻塞。 |
+| **裁决 C：无规格文档的存量老模块**<br>(`LEGACY_CODE_INFERRED`) | `.ai-specs/features/` 下不存在该模块的任何历史规格文档 | **基于源码 + 配表 + 通用业务规范逆向推导！**<br>参照 `.ai-workspace/context/business-logic-pattern.md`（通用五步状态矩阵、周期重置、资源守恒）与 `.ai-workspace/context/ai-coding.md` 推导完整契约用例与配表扫描矩阵，不因缺少历史文档而阻塞。 |
 
 ---
 
@@ -52,7 +53,7 @@ description: 模块级双轨自动化验收与多态配表矩阵扫描测试专�
 ### Step 1：五维上下文盘点与覆盖建模（Discovery & Modeling）
 
 对目标模块执行以下盘点，并在脑中（或任务说明中）建立三维覆盖表与集群拓扑声明：
-1. **检索规格文档**：在 `.ai-workspace/specs/features/` 下查找匹配模块名/关键字的目录，提取核心 `BR-*`、`EX-*`、`INV-*` 并与源码比对。
+1. **检索规格文档**：在 `.ai-specs/features/` 下查找匹配模块名/关键字的目录，提取核心 `BR-*`、`EX-*`、`INV-*` 并与源码比对。
 2. **盘点协议入口（`*Msg.proto` & `*Handler.java`）**：
    - 确认 `//@MessageModule` 十六进制模块号（如 `0x0b` 道具、`0x15` 商店、`0x40` 公会）；
    - 列出 `inititialize()` 中注册的全部 `putInvoker(PbProtocol.XxxRequest, this::xxx)` 协议入口；
@@ -127,7 +128,11 @@ description: 模块级双轨自动化验收与多态配表矩阵扫描测试专�
    - 新套件实现 `ModuleAcceptanceSuite` 接口，放置在 `game/src/main/java/cn/game/games/net/game/gm/acceptance/suites/` 目录；
    - 在 `ModuleAcceptanceEngine` 私有构造器（`game/src/main/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptanceEngine.java`）中调用 `registerSuite(new XxxModuleAcceptanceSuite())` 完成内置注册。
 2. **在真实服务器运行环境（`GameServer` + `CrossServer` + `LoginServer`）中执行全面验收（核心强制环节）**：
-   - 在 SOP 任务内，在 **PowerShell 会话中通过 `& ./ai-sop.ps1` 调用**真实集群验收脚本当批留证（不要在外部 `-File` 命令行模式下传 `-Arguments` 数组表达式，否则数组参数会被拆解；加 `-AutoCompile` 与 `-ForceRestartServers` 先编译最新代码并重启节点、同时拦截 `18080` 非受管端口占用冲突；手工独立复测也可直接运行 `./.ai-workspace/scripts/run-live-module-acceptance.ps1`）：
+   - **原生 `T4` 推荐无参命名 Profile**（读取 `$env:AI_SOP_SPEC_DIR/06_design_contract.md` 中的 `<!-- acceptance-target: {...} -->` 靶点声明，自动启用 `-AutoStartServers -ForceRestartServers -AutoCompile`）：
+     ```powershell
+     pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile live-acceptance
+     ```
+   - **T2 显式参数覆写**（在 PowerShell 会话中通过 `& ./ai-sop.ps1` 调用真实集群验收脚本当批留证；不要在外部 `-File` 命令行模式下传 `-Arguments` 数组表达式，否则数组参数会被拆解；手工独立复测也可直接运行 `./.ai-workspace/scripts/run-live-module-acceptance.ps1`）：
      ```powershell
      & ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch live-acceptance -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-live-module-acceptance.ps1','-ModuleId','<0x..>','-Mode','ALL','-AutoStartServers','-ForceRestartServers','-AutoCompile') -TimeoutSeconds 1800
      ```
@@ -136,7 +141,7 @@ description: 模块级双轨自动化验收与多态配表矩阵扫描测试专�
      - 默认严格校验报告 JSON（`ModuleAcceptanceReport.toMap()`）：`success == true`、`failedCases == 0`、`statusCounts.provisionFailed/fixtureDefect/sutFailure/assertionFailed` 全为 `0`、`clusterTopology.liveServerRuntime == true && clusterTopology.ready == true`，且 `warnings` 中无 `UNCOVERED_BRANCH:`、`CLUSTER_TOPOLOGY_MISSING:`、`MATRIX_TRUNCATED:`、`MATRIX_EMPTY:`、套件抛出异常或熔断器告警。
 3. **编写/更新独立 JUnit 自动化回归测试**：
    - 新增业务模块推荐在 `server.git` 内新建独立测试类 `game/src/test/java/cn/game/games/net/game/gm/acceptance/<Feature>ModuleAcceptanceTest.java`，覆盖该 `moduleId` 的 `CONTRACT`、`MATRIX_SCAN`、集群拓扑元数据与单条 `caseId` 重试断言（不改 `.ai-workspace.git` 共享测试清单，避免多分支并行冲突）；仅修改平台核心标杆套件时才同步 `ModuleAcceptancePlatformTest` 与 `.ai-workspace/context/test-suites/module-acceptance-platform.json`；
-   - 在 PowerShell 内运行 `compile-tests` 与 `& ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch module-acceptance-<key> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-java-tests.ps1','-Project','game','-Test','<Feature>ModuleAcceptanceTest') -TimeoutSeconds 1800` 留存 SOP 标准测试证据。
+   - 在 PowerShell 内运行 `compile-tests` 与 `& ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch module-acceptance-<key> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-stack/scripts/run-jvm-tests.ps1','-Project','game','-Test','<Feature>ModuleAcceptanceTest') -TimeoutSeconds 1800` 留存 SOP 标准测试证据。
 4. **向用户输出结构化验收总结**：
    - 汇总：① 真实服务器集群拓扑就绪状态（`GameServer` / `CrossServer` 在线节点 ID 与真实跨服 RPC 调用链路）；② 关联规格文档核对结论（含 `[SPEC_CODE_MISMATCH]` 与 `[DOC_DRIFT_WARNING]` 清单）；③ 轨道一契约用例覆盖列表；④ 轨道二配表扫描总行数、多态分支覆盖率及实测发现的真实配表/代码缺陷明细。
 

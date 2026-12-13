@@ -50,7 +50,7 @@
 
 ```powershell
 # 从宿主根执行；替换为当前实际任务 ID，材料放在任务 evidence 下。
-& ./.ai-workspace/scripts/run-payment-sensitivity.ps1 -Workspace . -OutputPath './.ai-workspace/specs/features/ServerArchitectureAndAgentReadiness/tasks/TaskId/evidence/payment-trial'
+& ./.ai-workspace/scripts/run-payment-sensitivity.ps1 -Workspace . -OutputPath './.ai-specs/features/ServerArchitectureAndAgentReadiness/tasks/TaskId/evidence/payment-trial'
 ```
 
 任务内通过现有 Task Run 记录上面命令，外层总预算覆盖四个阶段；每阶段仍为1800秒。原版/恢复版退出0、变异版恰好1，且必须完成进程收尾、退出已知、无输出/清理诊断，再检查五个精确方法和两处目标断言。124/125、其他非零码或清理未知，即使报告匹配也不得计为命中。原始日志、JUnit、终态和源码摘要保留；最终恢复副本并核对源树与副本摘要，失败也写恢复结果。临时源码副本不是干净 Git 检出，不证明交付完整性。

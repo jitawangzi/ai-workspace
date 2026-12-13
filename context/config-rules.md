@@ -80,7 +80,7 @@ public enum QuestTypeEnum {
     *   示例：`int[]` 使用英文分号（例如 `1;2;3`），`int[][]` 使用组内分号、组间竖线（例如 `100002;100|200001;5`），`string[]` / `string[][]` 同理（字符串集合内 `;`、`|` 无通用转义）。
 *   **映射 (Map)**：
     *   示例：`Map<Integer, Integer>`（例如 `100002;3|200001;5`）、`Map<Byte, Integer>` 等（每组两项，key 不可空且不重复）。
-*   **生成器完整类型边界与已知限制**：以配表生成器唯一真源 [配置表AI编码规范](../../../dic_generate/配置表AI编码规范.md) 为准（双端 `Date`/`Cron`/`Enum`/`List`/字符串 `Map` 须额外验证 TS 编译与实际值；`nestedIndexes` 仅按数量映射固定 `type`/`round`/`stage` 最多三层；多字段 `sort` 当前仅建议单数值字段）。
+*   **生成器完整类型边界与已知限制**：以配表生成器唯一真源 `../dic_generate/配置表AI编码规范.md` 为准（双端 `Date`/`Cron`/`Enum`/`List`/字符串 `Map` 须额外验证 TS 编译与实际值；`nestedIndexes` 仅按数量映射固定 `type`/`round`/`stage` 最多三层；多字段 `sort` 当前仅建议单数值字段）。
 
 ---
 
@@ -105,7 +105,7 @@ QuestConfig config = QuestManager.instance().getNullable(id);
 Collection<QuestConfig> allQuests = QuestManager.instance().list();
 ```
 
-> **注意**：当前生成模板**不提供**通用的 `getMap()` 方法；`dict`/`odict` 支持 `get(id)`/`getNullable(id)`，`group` 走普通索引 `get<Field>List(...)`，`list` 走顺序 `list()`，`ui` 走唯一索引 `getUI<Fields>(...)`（`group`/`list`/`ui` 均无 `get(id)`）。调用前请直接核对对应生成类（`protocol/src/main/java/cn/game/protocol/generated/manager/`）及外部真源 [配置表AI编码规范](../../../dic_generate/配置表AI编码规范.md)。
+> **注意**：当前生成模板**不提供**通用的 `getMap()` 方法；`dict`/`odict` 支持 `get(id)`/`getNullable(id)`，`group` 走普通索引 `get<Field>List(...)`，`list` 走顺序 `list()`，`ui` 走唯一索引 `getUI<Fields>(...)`（`group`/`list`/`ui` 均无 `get(id)`）。调用前请直接核对对应生成类（`protocol/src/main/java/cn/game/protocol/generated/manager/`）及外部真源 `../dic_generate/配置表AI编码规范.md`。
 
 ### 4.2 索引查询
 如果在配置中定义了索引字段（例如按 `Type` 字段索引，同时支持多字段联合索引，唯一索引），工具会生成额外的查询方法：

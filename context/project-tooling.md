@@ -41,6 +41,7 @@ mvn -B '-DskipTests' test-compile
 | `sop-tests` | test | 自动发现引擎全部测试套件（混合 VCS 回归需 `svn`/`svnadmin`） |
 | `module-acceptance-platform` | test | 进程内模块双轨验收引擎（`CONTRACT` + `MATRIX_SCAN`）与已注册模块套件回归 |
 | `gm-panel-check` | test | 静态校验 `gm-console/panels/*.html` 文件名、元数据与分类白名单、业务页四段式结构、`@gm-panel-coverage` 声明与实现交叉核验（`-StrictCoverage`）、JS 语法与三主题色值 |
+| `live-acceptance` | test | 无参触发 `run-live-module-acceptance.ps1`，默认从 `$env:AI_SOP_SPEC_DIR/06_design_contract.md` 的 `<!-- acceptance-target: {...} -->` 声明块解析目标模块/面板/拓扑并执行真服双轨验收（显式传 `-ModuleId` 优先级最高） |
 | `state-integrity` | test | `game` 模块保存快照、保存顺序、风险恢复与支付幂等四组测试 |
 | `payment-trial-tools` | test | 正式反证工具的退出、超时、清理与报告判定回归（不连业务服务） |
 | `first-charge-calibration` | test | 在线首充分支的替身与正式买入契约校准 |
@@ -48,9 +49,9 @@ mvn -B '-DskipTests' test-compile
 | `runtime-identity-java` | test | 制品与配置摘要、挑战/实例/玩家/逻辑区服绑定定向 Java 用例 |
 | `runtime-concurrency-tests` | test | 独立 pwsh 控制器与持久状态夹具覆盖快照排他锁、清理归属与失败恢复 |
 
-- **JUnit 5 报告门禁**：Java Profile 通过 `scripts/run-java-tests.ps1` 调用 Surefire 3.5.2（避免默认 2.12.4 跳过 JUnit 5），核对本轮新生成 XML，零执行/全跳过/失败均不通过；定向验证可传 `-Project` / `-Test` / `-ExpectedTestsFile <JSON>`。
+- **JUnit 5 报告门禁**：Java Profile 统一指向第 2 层 `.ai-stack/scripts/run-jvm-tests.ps1`（自动破除 `<skipTests>true</skipTests>`，宿主 POM 未锁定 Surefire 时回退 3.5.2 以支持 JUnit 5，核对本轮新生成 XML，零执行/全跳过/拼错选择器/失败均不通过；`.ai-workspace/scripts/run-java-tests.ps1` 作为薄兼容转发垫片保留，供历史支付脚本调用）；定向验证可传 `-Project` / `-Test` / `-ExpectedTestsFile <JSON>`。
 - **适用边界**：`workspace-*` 仅适用于只改工作流资料/脚本的任务，不能替代 Java 编译或行为测试。
-- **T4 宿主门禁与适用边界**：[verification-commands.json](verification-commands.json) 的 `tierGates.T4.requiredBatches` 声明 `gm-panel-check` 与 `live-acceptance`。**适用范围**：`T4` 为具备业务测试页与模块双轨验收套件的**常规业务功能 0→1 完整交付主力**；无单一模块号/业务测试台的纯底层或跨模块基础改造按 `T3` 执行。因 `live-acceptance` 按模块传参，在 PowerShell 内以 `& ./ai-sop.ps1 Task -Operation Run ... -Batch live-acceptance` 执行（跨多模块时可传 `-ModuleId '0x15,0x16'`）；`ai-sop.ps1 Doctor` 输出 `WARN: ... unmapped requiredBatches=live-acceptance` 属预期行为（由 `ad-hoc Task Run -Batch` 提供证据）。
+- **T4 宿主门禁与适用边界**：[verification-commands.json](verification-commands.json) 的 `tierGates.T4.requiredBatches` 声明 `gm-panel-check` 与 `live-acceptance`，两者均已注册命名 Profile（`Doctor` 零告警）。**适用范围**：`T4` 为具备业务测试页与模块双轨验收套件的**常规业务功能 0→1 完整交付主力**；无单一模块号/业务测试台的纯底层或跨模块基础改造按 `T3` 执行。T4 模式下在 `06_design_contract.md` 声明 `<!-- acceptance-target: {"moduleIds":["0x.."],"expectedPanelFiles":["xxx.html"],"includeLogin":false} -->` 后即可直接运行 `Task -Operation Run ... -Profile live-acceptance`；独立 T2 后置复测亦可显式传 `-ModuleId` 覆盖。
 
 ### 3.1 本工程存量验收资产增量同步与映射细则
 
@@ -78,28 +79,31 @@ mvn -B '-DskipTests' test-compile
 - **协议生成**：根 `protocol.bat`（先核对 `protocol/` 独立仓库状态；生成的 Java 代码及生效配置属于实现，不能当文档延期）。
 - **核心 API 查询**：不维护静态全量签名快照；通过 [ai-coding.md](ai-coding.md) 第 16 节类路径速查表直接读取最新源码。
 
-## 5. 五仓 Git 归属与同步
+## 5. 多仓 Git 归属与同步（遵循 `project-policy.json`）
 
 | 目录 | 仓库归属 | 说明 |
 |---|---|---|
-| `server/`（含 `doc/`、根 `README.md`） | `server.git`（宿主主仓） | `.gitignore` 已忽略 `.ai-workspace/`、`protocol/` 与投影目录（`ANTIGRAVITY.md`/`GEMINI.md`/`ai-sop.ps1` 由宿主跟踪，禁止手改）；仅提交本次任务改动 |
+| `server/`（含 `doc/`、根 `README.md`） | `server.git`（宿主主仓） | `.gitignore` 已忽略 `.ai-stack/`、`.ai-workspace/`、`.ai-specs/`、`protocol/` 与投影目录（`ANTIGRAVITY.md`/`GEMINI.md`/`ai-sop.ps1` 由宿主跟踪，禁止手改）；`vcsDeliveryPolicy.hostCode = "manual"`，AI 严禁自动 commit/push |
 | `protocol/` | `protocol.git`（独立仓库） | 改协议或配置生成类前先 `git -C protocol status`，须独立提交 |
-| `.ai-sop/` | `agent-sop.git`（Git Submodule） | 版本由 `tools/ai-sop/ai-sop.lock.json` 锁定；**严禁在宿主投影副本修改** |
-| `.ai-workspace/`（不含 `specs/`） | `ai-workspace.git`（独立仓库） | 存放本服领域上下文、自建 Skill 与校验脚本 |
-| `.ai-workspace/specs/` | `game_specs.git`（独立仓库） | 外层 `.gitignore` 隔离；仅存放本服功能设计与任务，见 [specs/README.md](../specs/README.md) |
+| `.ai-sop/`（L1） | `agent-sop.git`（Git Submodule） | 版本由 `tools/ai-sop/ai-sop.lock.json` 锁定；**只读治理层，严禁在宿主修改** |
+| `.ai-stack/`（L2） | `agent-sop-java-game.git`（独立只读挂载） | Java 游戏服通用规则、双轨验收方法论与 JVM 测试门禁；**只读治理层**，通过 `ai-sop.ps1 SyncStack` 更新 |
+| `.ai-workspace/`（L3） | `ai-workspace.git`（独立仓库） | 存放本服领域上下文、自建 Skill 与校验脚本；`vcsDeliveryPolicy.aiWorkspace = "auto-push"` |
+| `.ai-specs/`（动态规格层） | `game_specs.git`（独立仓库） | 根目录平铺、外层 `.gitignore` 隔离；仅存放本服功能设计与任务，见 [.ai-specs/README.md](../../.ai-specs/README.md)；`vcsDeliveryPolicy.aiSpecs = "auto-push"` |
 
-- `.ai-workspace/` 与 `specs/` 各自提供 `commit.cmd` / `pull.cmd`（前者只提交已手动暂存文件并 push，不执行 `git add .`；后者要求工作树干净且只做 fast-forward）。
+- `.ai-workspace/` 与 `.ai-specs/` 各自提供 `commit.cmd` / `pull.cmd`（前者只提交已手动暂存文件并 push，不执行 `git add .`；后者要求工作树干净且只做 fast-forward）。
 - 保留 `.artifacts/` 输入证据与任务记录；本机 Session/Grant/owner、日志与 `.runtime/` 不作为可迁移权限。
-- 跨任务发现保存在 `specs/features/<Feature>/findings/<编号>.json`，修改前按范围核对未关闭项；通用规则见 `.ai-sop/docs/REVIEW_AND_FINDINGS.md`。
+- 跨任务发现保存在 `.ai-specs/features/<Feature>/findings/<编号>.json`，修改前按范围核对未关闭项；通用规则见 `.ai-sop/docs/REVIEW_AND_FINDINGS.md`。
 - 独立功能并行开发遵循 [parallel-development.md](../workflows/parallel-development.md)。
 
 ## 6. 安装诊断与常用运维命令
 
 ```powershell
-pwsh -NoProfile -File ./ai-sop.ps1 Verify   # 检查安装版本、manifest 与投影一致性
-pwsh -NoProfile -File ./ai-sop.ps1 Doctor   # 检查本机依赖与接入状态
+pwsh -NoProfile -File ./ai-sop.ps1 Verify     # 检查安装版本、manifest 与投影一致性
+pwsh -NoProfile -File ./ai-sop.ps1 Doctor     # 检查本机依赖、分层策略、JDK/Maven 栈环境与门禁映射
+pwsh -NoProfile -File ./ai-sop.ps1 Check      # 执行 L1 通用工作区基线检查（AST/Schema/链接/锚点）
+pwsh -NoProfile -File ./ai-sop.ps1 SyncStack  # 同步 .ai-stack 技术栈并刷新三层投影
 ```
 
 - Hook 配置文件存在不代表客户端已启用，接入详见 `.ai-sop/docs/HARNESS_ADAPTERS.md`。
-- **只读探索阶段防误触 PreToolUse Guard**：未执行 `Task Start/Resume` 前，只读排查优先使用原生文件读取工具；如需执行只读命令，使用**单条无分号、无变量 `$`、无脚本块 `{}`、无重定向 `>`、不越界 `..`** 的命令（如 `rg`、`git status|diff|log`、`Get-ChildItem`、`Select-String`）。Antigravity 客户端若遇 `update_focus`/`update_steps` 被报 `AI_SOP_GUARD_TOOL_UNKNOWN`，属上游 `agent-sop` Hook 工具白名单范围（不得在宿主 `.ai-sop/` 副本手改）。
+- **只读探索阶段防误触 PreToolUse Guard**：未执行 `Task Start/Resume` 前，只读排查优先使用原生文件读取工具；如需执行只读命令，使用**单条无分号、无变量 `$`、无脚本块 `{}`、无重定向 `>`、不越界 `..`** 的命令（如 `rg`、`git status|diff|log`、`Get-ChildItem`、`Select-String`）。禁止在宿主工作区修改只读治理层 `.ai-sop/` 与 `.ai-stack/`。
 - 审查导出（`export-review.ps1`）、证据打包（`pack-review-evidence.ps1`）、大型输入基线预算（`start-inputs.json`）及底层测试清理细节见 [tooling-reference.md](tooling-reference.md)。

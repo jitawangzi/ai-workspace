@@ -1,6 +1,6 @@
 # ai-workspace — 游戏服务端领域上下文与工作区
 
-本目录保存当前 Java 游戏服务端的领域知识、自建 Skill、验证配置与校验脚本，位于宿主项目根 `.ai-workspace/`。其中 **`context/` 是 AI 开发的唯一知识真源（SSOT）**（宿主 `doc/` 定位为面向人类/运维的操作手册与历史专项档案，日常开发规范不再与 `doc/` 双边维护；单功能需求与任务记录统一归口 `specs/`）。
+本目录保存当前 Java 游戏服务端的领域知识、自建 Skill、验证配置与校验脚本，位于宿主项目根 `.ai-workspace/`（三层平铺架构的第 3 层）。其中 **`context/` 是本服 AI 开发的唯一项目知识真源（SSOT）**（第 1 层通用治理引擎位于 `.ai-sop/`，第 2 层 Java 游戏服通用规则/工具链位于 `.ai-stack/`，宿主 `doc/` 定位为面向人类/运维的操作手册与历史专项档案，单功能需求与任务记录统一归口根目录 `.ai-specs/`）。
 
 - **项目全景地图（人 + AI 首屏导航）**：[项目根 README](../README.md)
 - **SOP 流程入口**：宿主根 [AGENTS.md](../AGENTS.md) 与 `ai-sop.ps1`（通用引擎位于 `.ai-sop/`，严禁宿主手改）
@@ -15,10 +15,11 @@
 ├── scripts/       本服工作区校验、JUnit 报告门禁、本地运行时与回归脚本
 ├── templates/     本服标准资产骨架模板（如 GM 业务测试页四段式填空骨架）
 ├── workflows/     并行开发与发布恢复指南
-├── specs/         独立规格与任务仓库（外层 Git 忽略，仅保存本服功能/平台资料）
 ├── commit.cmd     仅提交已手动暂存文件并推送
 └── pull.cmd       干净工作树的 fast-forward 拉取
 ```
+
+（单功能需求规格与任务账本已平铺于宿主根目录 `.ai-specs/`，不再嵌套在 `.ai-workspace/specs/` 下。）
 
 ## 快速开始
 
@@ -38,7 +39,8 @@ pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Discover
 
 - **本目录（`.ai-workspace`）**：`https://github.com/jitawangzi/ai-workspace.git`（分支 `main`），专供本服务端项目。
 - **通用引擎（`.ai-sop`）**：`https://github.com/jitawangzi/agent-sop.git`，由宿主子模块与 `tools/ai-sop/ai-sop.lock.json` 共同固定版本，不在宿主直接修改。
-- **规格仓（`.ai-workspace/specs`）**：`https://github.com/jitawangzi/game_specs.git`（分支 `main`），外层 `.gitignore` 已隔离，须独立同步任务与 `.artifacts/`；仅存放本服功能/平台资料，详见 [specs/README.md](specs/README.md)。
+- **技术栈层（`.ai-stack`）**：`https://github.com/jitawangzi/agent-sop-java-game.git`（分支 `main`），跨 Java 游戏服复用的通用规则、双轨验收方法论与 JVM 测试门禁（只读挂载，通过 `ai-sop.ps1 SyncStack` 更新）。
+- **规格仓（`.ai-specs`）**：`https://github.com/jitawangzi/game_specs.git`（分支 `main`），根目录平铺、外层 `.gitignore` 已隔离，须独立同步任务与 `.artifacts/`；仅存放本服功能/平台资料，详见 [.ai-specs/README.md](../.ai-specs/README.md)。
 - **宿主与协议仓**：宿主 `server.git` 与 `protocol/` 独立仓库不随本目录推送。
 
 同步前先确认所在仓库并审阅暂存 diff，不要默认 `git add .`：
@@ -54,6 +56,6 @@ git -C .ai-workspace diff --cached
 
 1. 克隆宿主 `server.git` 与独立 `protocol.git`，核对本机 JDK 21、Maven、PowerShell 7 与外部 `../configs`、`../dic_generate`。
 2. 按官方安装锁初始化 `.ai-sop/` 并投影入口文件（`tools/ai-sop/install-ai-sop.ps1`）。
-3. 克隆 `ai-workspace.git` 到 `.ai-workspace/`，单独克隆 `game_specs.git` 到 `.ai-workspace/specs/`。
-4. 从宿主根运行 `Verify`、`Doctor` 与 `workspace-contract` 校验；客户端 Hook 按引擎 `HARNESS_ADAPTERS` 文档启用。
-5. 跨机器续做任务须先在原处 `Suspend`，同步代码与 `specs` 后在接收处 `Resume`，不得复制本机 Session/Grant 权限文件。
+3. 克隆 `agent-sop-java-game.git` 到 `.ai-stack/`，克隆 `ai-workspace.git` 到 `.ai-workspace/`，克隆 `game_specs.git` 到 `.ai-specs/`。
+4. 从宿主根运行 `ai-sop.ps1 Install`、`Verify`、`Doctor`、`Check` 与 `workspace-contract` 校验；客户端 Hook 按引擎 `HARNESS_ADAPTERS` 文档启用。
+5. 跨机器续做任务须先在原处 `Suspend`，同步代码与 `.ai-specs` 后在接收处 `Resume`，不得复制本机 Session/Grant 权限文件。

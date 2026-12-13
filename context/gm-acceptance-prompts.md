@@ -62,7 +62,7 @@
 
 ### 模板 1：核查协议台 + 按需补专属 GM + 补齐自动化测试用例
 ```text
-我已按 T3 完成功能 <FeatureName>（规格目录：.ai-workspace/specs/features/<FeatureName>/，协议模块：<如 0x15 / ShopMsg.proto>）。
+我已按 T3 完成功能 <FeatureName>（规格目录：.ai-specs/features/<FeatureName>/，协议模块：<如 0x15 / ShopMsg.proto>）。
 请按默认 T2 档位，调用 quality-assurance 技能，帮我做以下测试收口（不要升 T3）：
 1. 核对 01_server_rules.md、06_design_contract.md 与现有测试，检查以下覆盖缺口并补齐 Path A（JUnit 5，含真实落盘冷重载断言）用例：
    - 通用五步状态矩阵（初始态 / 达上限 / 跨周期冷加载查询 / 绕过查询直接写自愈 / 重复请求幂等）
@@ -77,7 +77,7 @@
 请调用 feature-test-panel-generator 技能（默认 T2 档位），为功能 <FeatureName>（对应玩法：<玩法中文名>，协议模块：<如 0x11 / ActivityMsg.proto>）生成业务功能测试页 gm-console/panels/<panel_id>.html。
 要求：
 1. 先读取标准四段式填空骨架 .ai-workspace/templates/gm-panel-starter.html.txt（复杂玩法辅以参考 gm-console/panels/shop.html），禁止从零手搓简陋页面，完整清除全部 TODO_PANEL_* 占位符。
-2. 严格结合 .ai-workspace/specs/features/<FeatureName>/ 下的规格文档、真实 Handler/Module 源码与最新 XML 配表字段，先在顶部补全 <!-- @gm-panel-coverage ... --> 协议覆盖与边界复现对照清单，并分页调用 window.GmConsole.queryConfigList 拉取配表（禁止硬编码死配置行）。
+2. 严格结合 .ai-specs/features/<FeatureName>/ 下的规格文档、真实 Handler/Module 源码与最新 XML 配表字段，先在顶部补全 <!-- @gm-panel-coverage ... --> 协议覆盖与边界复现对照清单，并分页调用 window.GmConsole.queryConfigList 拉取配表（禁止硬编码死配置行）。
 3. 包含完整四段式结构：顶部中文业务反馈条、快捷造数/快照/模块重置/跨天与白盒 KPI + <details> 状态看板、分业务子页签操作、以及 3~4 条高频边界/Bug 复现一键脚本（带 try/finally 快照还原）。
 4. 严格兼容暗色/晴日浅灰/暖纸三套 CSS 变量主题，做好 IIFE 隔离与 __gmPanelCleanup 清理。
 5. 生成后运行 `./.ai-workspace/scripts/check-gm-panel.ps1 -PanelFile <panel_id>.html -StrictCoverage` 与 `Task Run -Profile gm-panel-check` 完成结构门禁自检，并告诉我如何免重启热重载验收该页面。
@@ -85,7 +85,7 @@
 
 ### 模板 3：编写并执行「模块级双轨全量验收」（契约 + 100% 正式配表 + 真服集群）
 ```text
-请调用 module-acceptance-tester 技能（默认 T2 档位），为模块 <模块名>（模块号：<0x..>，关联规格：.ai-workspace/specs/features/<FeatureName>/）编写并挂载模块级双轨自动化验收套件，并完成真实集群全量验收：
+请调用 module-acceptance-tester 技能（默认 T2 档位），为模块 <模块名>（模块号：<0x..>，关联规格：.ai-specs/features/<FeatureName>/）编写并挂载模块级双轨自动化验收套件，并完成真实集群全量验收：
 1. 必须执行“规格文档 + 源码 + 正式 XML 配表”双源交叉比对：如果发现代码漏校验或违背规格，严格按 SPEC_CODE_MISMATCH 暴露失败，严禁为了凑 100% 绿灯删改断言迁就 Bug。
 2. 轨道一（CONTRACT）：覆盖正向主链路（响应码 + 资源流水净额 + 模块状态）、资源/条件不足拦截、上限拦截、跨周期重置、重复提交幂等；如涉及跨服（<是/否>），必须重写 getRequiredServerTypes() 并 100% 走正式协议或跨服 RPC 代理，严禁直读 Cross 本地单例。
 3. 轨道二（MATRIX_SCAN）：扫描关联配表的 100% 正式配置行，声明全部分支键 getDeclaredBranches()，确保无 UNCOVERED_BRANCH，并做好每行沙盒复位与跨服测试实体清理。
@@ -95,7 +95,7 @@
 
 ### 模板 4：一键串联完整交付版
 ```text
-功能 <FeatureName>（协议模块 <0x..>，是否跨服：<是/否>）的 T3 开发已完成，规格位于 .ai-workspace/specs/features/<FeatureName>/。
+功能 <FeatureName>（协议模块 <0x..>，是否跨服：<是/否>）的 T3 开发已完成，规格位于 .ai-specs/features/<FeatureName>/。
 现在进入测试与全量验收交付阶段，请按默认 T2 档位分阶段完成以下整套工作（不要升 T3，如发现真实代码或配表 Bug 先保留失败证据并向我汇报清单，不要擅自弱化断言）：
 
 【阶段 1：协议台核查 & 专属 GM / 用例查漏（quality-assurance）】

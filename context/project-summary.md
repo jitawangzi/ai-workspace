@@ -36,6 +36,6 @@
 - **工具链、验证 Profile 与五仓归属**：[project-tooling.md](project-tooling.md)
 - **编码规范、模块地图与实战配方**：[coding-style.md](coding-style.md) · [ai-coding.md](ai-coding.md) · [module-map.md](module-map.md) · [dev-recipes.md](dev-recipes.md)
 - **协议、配表与测试**：[proto-rules.md](proto-rules.md) · [config-rules.md](config-rules.md) · [client-test.md](client-test.md)
-- **本服功能规格与任务**：[specs/README.md](../specs/README.md)（`.ai-workspace/specs/features/`）
+- **本服功能规格与任务**：[.ai-specs/README.md](../../.ai-specs/README.md)（`.ai-specs/features/`）
 
 > **核对原则**：API 快照和文档示例均须以当前源码签名与运行行为为准，修改前先查证对应源码，不为迎合旧文字改动正确代码。

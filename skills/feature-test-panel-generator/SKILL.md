@@ -40,7 +40,7 @@ description: 面向 QA 测试人员与开发复现 Bug 共用的“业务功能�
 
 ### Step 1：三源业务梳理 + 结构化对照清单（防漏协议、防漏边界）
 在动手写 HTML 前，先完整核实目标玩法的真实规则，严禁凭空猜测字段名或协议号：
-1. **读业务规格（如有）**：检索 `.ai-workspace/specs/features/<FeatureName>/01_server_rules.md` 与 `06_design_contract.md`，提炼测试人员关心的核心流程、限购/次数/冷却门槛、跨天/跨周重置规则与异常拦截场景（`BR-*` / `EX-*`）。
+1. **读业务规格（如有）**：检索 `.ai-specs/features/<FeatureName>/01_server_rules.md` 与 `06_design_contract.md`，提炼测试人员关心的核心流程、限购/次数/冷却门槛、跨天/跨周重置规则与异常拦截场景（`BR-*` / `EX-*`）。
 2. **读真实服务端源码**：
    - `*Msg.proto`：确认所有相关 `Request` / `Response` / `Push` 的精确消息名与字段名（使用 `camelCase` 或 `.proto` 定义名）；
    - `*Handler.java`：确认每个协议的前置校验（`isFuncOpen`、`Condition`、资源扣除 `delResources`/`player.pay`、预期 `ErrorMsgEnum`）；

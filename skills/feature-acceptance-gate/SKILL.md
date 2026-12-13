@@ -6,7 +6,7 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
 # Feature Acceptance Gate Skill（测试/验收闭环官）
 
 > **真源、架构边界与独立保留声明**：
-> - 本 Skill 属于当前游戏服务端宿主工程专属工作流编排，**唯一真源位于 `.ai-workspace/skills/feature-acceptance-gate/SKILL.md`**（随 `.ai-workspace.git` 版本控制，通过官方安装器投影至 `.agents/skills/` 与 `.claude/skills/`）；**不修改 `.ai-sop/` 通用流程引擎**，严禁直接手改投影目录。
+> - 本 Skill 属于当前游戏服务端宿主工程专属工作流编排，**唯一真源位于 `.ai-workspace/skills/feature-acceptance-gate/SKILL.md`**（随 `.ai-workspace.git` 版本控制，通过官方安装器投影至 `.agents/skills/` 与 `.claude/skills/`）；通用双轨验收方法论（`CONTRACT + MATRIX_SCAN`、靶点声明、`SPEC_CODE_MISMATCH` 三级裁决与 2/3/0 轮熔断）继承自第 2 层 [dual-track-acceptance](../../../.ai-stack/skills/dual-track-acceptance/SKILL.md)，**不修改 `.ai-sop/` 与 `.ai-stack/` 只读治理层**，严禁直接手改投影目录。
 > - 本 Skill 在上层组合编排 [feature-test-panel-generator](../feature-test-panel-generator/SKILL.md)（步骤 3：业务功能测试台）与 [module-acceptance-tester](../module-acceptance-tester/SKILL.md)（步骤 4：契约 + 100% 正式配表真服验收），同时**完全保留两个底层 Skill 的独立手动调用能力**。
 > - **SOP 档位纪律与引擎级 T4 硬门禁**（遵循宿主根目录 `AGENTS.md`）：
 >   - **模式 A（原生 `T4` 全流程闭环）**：当人工明确选择 **`-Tier T4`（配 `-UserRequest` 原话）** 启动任务时，任务完整继承 `T3` 的设计审批、基线、影响分析、覆盖矩阵与独立审核门禁，且 `.ai-sop` 引擎会在 `VerifyCompletion` / `Task Complete` 阶段**物理校验**宿主 `.ai-workspace/context/verification-commands.json` 中声明的 `tierGates.T4.requiredBatches`（当前为 `gm-panel-check` 与 `live-acceptance`）均存在**当前工作区输入摘要下最新、稳定、`PASSED`（`exitCode=0`）** 的运行记录；任一必过批次缺失、失败或改代码后过期都会直接在引擎层阻断 `Complete`。
@@ -32,7 +32,7 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
 ### Stage 0：只读前置核查
 
 在修改任何验收脚本或代码前，先完成以下只读检查：
-1. 明确目标功能目录 `.ai-workspace/specs/features/<FeatureName>/`（核对 `01_server_rules.md`、`06_design_contract.md`、`05_test_plan.md`）、协议文件（`*.proto` 中的 `//@MessageModule` 模块号 `<0x..>`）与目标 `Handler` / `Module` 类。
+1. 明确目标功能目录 `.ai-specs/features/<FeatureName>/`（核对 `01_server_rules.md`、`06_design_contract.md`、`05_test_plan.md`）、协议文件（`*.proto` 中的 `//@MessageModule` 模块号 `<0x..>`）与目标 `Handler` / `Module` 类。
 2. 判定模块**是否涉及跨服链路**（如 `CrossServer` RPC / 跨服实体托管），明确本次真服验证所需服务器拓扑（`GameServer`、`LoginServer` 及按需 `CrossServer`）。
 3. 核查本地基础设施状态（`MySQL` / `Redis` / `ZooKeeper` / `Apollo` 是否可用）及当前 SOP 任务身份与档位（子会话委派需注意**第三节**纪律）。
 
@@ -40,7 +40,7 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
 
 严格遵循 [feature-test-panel-generator](../feature-test-panel-generator/SKILL.md) 规范，产出供 QA 点测与 Dev 复现 Bug 共用的独立热重载网页：
 1. **干净子上下文隔离生成（防长会话末尾质量退化）**：在原生 `T4` 长会话中（已完成开发、单测与多轮审计后），**优先通过独立子会话 / 子 Agent 在干净上下文中执行 Stage 1**（遵循第三节委派纪律：子会话 `Task Join`，父会话 `Task Delegate` 仅授权 `gm-console/panels/<panel-id>.html`），且只向其喂入 4 份精准最小输入，避免被前序冗长编译/调试历史稀释注意力：
-   - `.ai-workspace/specs/features/<FeatureName>/01_server_rules.md`（提取 `BR-*` / `EX-*` 规则）；
+   - `.ai-specs/features/<FeatureName>/01_server_rules.md`（提取 `BR-*` / `EX-*` 规则）；
    - 目标 `*Msg.proto` + `*Handler.java` + `*Module.java`（提取全部 `Request` 协议名、错误码与白盒模块类名）；
    - 标准四段式填空骨架 `.ai-workspace/templates/gm-panel-starter.html.txt`（复杂玩法辅以参考 `gm-console/panels/shop.html`）；
    - 静态结构门禁命令 `check-gm-panel.ps1 -PanelFile <panel-id>.html -StrictCoverage`。
@@ -69,12 +69,17 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
    - 运行 `pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile compile-tests`；
    - 在 PowerShell 会话内通过 `& ./ai-sop.ps1` 运行新业务模块独立 JUnit 回归（纳入 `task.json` 证据链；不要在外部 `-File` 调用方式下传 `-Arguments` 数组表达式，否则数组元素会被拆解报错），同时可按需加跑平台基线 `module-acceptance-platform`：
      ```powershell
-     & ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch module-acceptance-<moduleKey> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-java-tests.ps1','-Project','game','-Test','<Feature>ModuleAcceptanceTest') -TimeoutSeconds 1800
+     & ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch module-acceptance-<moduleKey> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-stack/scripts/run-jvm-tests.ps1','-Project','game','-Test','<Feature>ModuleAcceptanceTest') -TimeoutSeconds 1800
      ```
-   - 在 PowerShell 会话内通过 `& ./ai-sop.ps1` 执行真服集群全量扫描（`T4` 严禁传 `-AllowPartial` / `-AllowWarnings`；跨多个模块的功能用逗号合并传 `-ModuleId '0x15,0x16'`，多面板亦可传 `-ExpectedPanelFile 'a.html,b.html'`，在同批复用集群跑完；`-AutoCompile` + `-ForceRestartServers` 确保运行最新字节码且拦截旧服占用）：
-     ```powershell
-     & ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch live-acceptance -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-live-module-acceptance.ps1','-ModuleId','<0x..>','-Mode','ALL','-AutoStartServers','-ForceRestartServers','-AutoCompile','-ExpectedPanelFile','<panel-id>.html') -TimeoutSeconds 1800
-     ```
+   - 执行真服集群全量扫描：
+     - **原生 `T4`（推荐无参命名 Profile，防绕过门禁）**：确认 `06_design_contract.md` 已包含单行 `<!-- acceptance-target: {"moduleIds":["0x.."],"expectedPanelFiles":["<panel-id>.html"],"includeLogin":false} -->`，直接运行命名 Profile：
+       ```powershell
+       pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile live-acceptance
+       ```
+     - **T2 独立后置验收 / 显式覆写参数**（跨多个模块用逗号合并传 `-ModuleId '0x15,0x16'`，多面板传 `-ExpectedPanelFile 'a.html,b.html'`；`-AutoCompile` + `-ForceRestartServers` 确保运行最新字节码且拦截旧服占用）：
+       ```powershell
+       & ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch live-acceptance -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-live-module-acceptance.ps1','-ModuleId','<0x..>','-Mode','ALL','-AutoStartServers','-ForceRestartServers','-AutoCompile','-ExpectedPanelFile','<panel-id>.html') -TimeoutSeconds 1800
+       ```
      （手工临时单条复测才可按需加 `-AllowPartial`/`-AllowWarnings`；常用扩展参数：`-IncludeLogin`、`-StartupTimeoutSeconds <秒>` 默认 `120`、`-MaxMatrixRows <行>` 默认 `2000`、`-RequestTimeoutSeconds <秒>` 默认 `300`，大表或慢跨服按需调大并同步放宽 `-TimeoutSeconds`。）
 
 ### Stage 3：失败归因三路由与返工闭环（含熔断机制）

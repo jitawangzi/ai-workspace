@@ -20,10 +20,6 @@
       "reason": "GameServer 与 GM 控制台审计日志输出目录（如 gm-console-audit.jsonl），单测或真服运行期写入，不属于源码、构建输入或测试 fixture。"
     },
     {
-      "path": "cross/logs",
-      "reason": "CrossServer 运行时日志输出目录，不属于源码、构建输入或测试 fixture。"
-    },
-    {
       "path": "login/logs",
       "reason": "LoginServer 运行时日志输出目录，不属于源码、构建输入或测试 fixture。"
     }

@@ -1,7 +1,8 @@
-# specs 独立同步；机器级权限及本地运行输出不可随 context 分发。
-/specs/
+# 机器级权限、外部审查镜像及本地运行输出不可随 context 分发。
 /.runtime/
 /.artifacts/
+/.external/
+/studio-whole-review/
 /trusted-siblings.json
 *.local.json
 *.log

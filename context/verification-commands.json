@@ -79,7 +79,7 @@
       "arguments": [
         "-NoProfile",
         "-File",
-        "./.ai-workspace/scripts/run-java-tests.ps1",
+        "./.ai-stack/scripts/run-jvm-tests.ps1",
         "-Project",
         "core",
         "-Test",
@@ -96,7 +96,7 @@
       "arguments": [
         "-NoProfile",
         "-File",
-        "./.ai-workspace/scripts/run-java-tests.ps1"
+        "./.ai-stack/scripts/run-jvm-tests.ps1"
       ],
       "timeoutSeconds": 1800
     },
@@ -118,7 +118,7 @@
       "arguments": [
         "-NoProfile",
         "-File",
-        "./.ai-workspace/scripts/run-java-tests.ps1",
+        "./.ai-stack/scripts/run-jvm-tests.ps1",
         "-Project",
         "game",
         "-Test",
@@ -147,7 +147,7 @@
       "arguments": [
         "-NoProfile",
         "-File",
-        "./.ai-workspace/scripts/run-java-tests.ps1",
+        "./.ai-stack/scripts/run-jvm-tests.ps1",
         "-Test",
         "RuntimeIdentityInventoryTest,ScenarioRuntimeEvidenceTest,FrozenApolloTest",
         "-ExpectedTestsFile",
@@ -183,7 +183,7 @@
       "arguments": [
         "-NoProfile",
         "-File",
-        "./.ai-workspace/scripts/run-java-tests.ps1",
+        "./.ai-stack/scripts/run-jvm-tests.ps1",
         "-Project",
         "game",
         "-Test",
@@ -200,7 +200,7 @@
       "arguments": [
         "-NoProfile",
         "-File",
-        "./.ai-workspace/scripts/run-java-tests.ps1",
+        "./.ai-stack/scripts/run-jvm-tests.ps1",
         "-Project",
         "game",
         "-Test",
@@ -230,6 +230,22 @@
         "-StrictCoverage"
       ],
       "timeoutSeconds": 120
+    },
+    "live-acceptance": {
+      "kind": "test",
+      "batch": "live-acceptance",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-File",
+        "./.ai-workspace/scripts/run-live-module-acceptance.ps1",
+        "-Mode",
+        "ALL",
+        "-AutoStartServers",
+        "-ForceRestartServers",
+        "-AutoCompile"
+      ],
+      "timeoutSeconds": 1800
     }
   }
 }

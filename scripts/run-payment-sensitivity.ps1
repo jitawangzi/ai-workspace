@@ -21,6 +21,11 @@ $root=Join-Path ([IO.Path]::GetTempPath()) ('payment-sensitivity-'+[guid]::NewGu
 New-Item -ItemType Directory -Path $output -ErrorAction Stop|Out-Null
 $files=[Collections.Generic.List[object]]::new()
 $paths=@('pom.xml','.ai-workspace/scripts/run-java-tests.ps1','.ai-workspace/scripts/java-test-evidence.ps1')
+foreach($stackScript in @('.ai-stack/scripts/run-jvm-tests.ps1','.ai-stack/scripts/jvm-test-evidence.ps1')){
+    if(Test-Path -LiteralPath (Join-Path $Workspace $stackScript) -PathType Leaf){
+        $paths+=$stackScript
+    }
+}
 foreach($module in @('util','protocol','core','game','login','simulationclient')){
     $paths+="$module/pom.xml"
     $base=Join-Path $Workspace "$module/src"
