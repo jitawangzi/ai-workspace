@@ -66,7 +66,19 @@ function Resolve-AcceptanceTargetFromSpec {
     if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) {
         throw "LIVE_ACCEPTANCE_CONTRACT_MISSING: 未找到设计契约文件 '$contractPath'，无法解析 acceptance-target。"
     }
-    $content = [System.IO.File]::ReadAllText($contractPath)
+    $rawLines = [System.IO.File]::ReadLines($contractPath)
+    $cleanLines = [System.Collections.Generic.List[string]]::new()
+    $inFence = $false
+    foreach ($line in $rawLines) {
+        if ($line -match '^\s*(```|~~~)') {
+            $inFence = -not $inFence
+            continue
+        }
+        if (-not $inFence) {
+            $cleanLines.Add($line)
+        }
+    }
+    $content = $cleanLines -join "`n"
     $match = [regex]::Match($content, '<!--\s*acceptance-target:\s*(\{[^\r\n]*\})\s*-->')
     if (-not $match.Success) {
         throw "LIVE_ACCEPTANCE_TARGET_BLOCK_MISSING: '$contractPath' 中未声明单行 <!-- acceptance-target: {`"moduleIds`":[...],`"expectedPanelFiles`":[...],`"includeLogin`":false} --> 块。"
@@ -77,8 +89,8 @@ function Resolve-AcceptanceTargetFromSpec {
     } catch {
         throw "LIVE_ACCEPTANCE_TARGET_JSON_INVALID: '$contractPath' 中的 acceptance-target JSON 解析失败: $($_.Exception.Message)"
     }
-    if ($null -eq $parsed -or $null -eq $parsed.moduleIds) {
-        throw "LIVE_ACCEPTANCE_TARGET_MODULES_EMPTY: '$contractPath' 中的 acceptance-target 缺少必填字段 moduleIds。"
+    if ($null -eq $parsed -or $null -eq $parsed.PSObject.Properties['moduleIds'] -or $parsed.moduleIds -isnot [array]) {
+        throw "LIVE_ACCEPTANCE_TARGET_MODULES_EMPTY: '$contractPath' 中的 acceptance-target 缺少必填数组字段 moduleIds。"
     }
     $modList = [System.Collections.Generic.List[string]]::new()
     foreach ($m in @($parsed.moduleIds)) {
@@ -91,23 +103,21 @@ function Resolve-AcceptanceTargetFromSpec {
         throw "LIVE_ACCEPTANCE_TARGET_MODULES_EMPTY: '$contractPath' 中的 moduleIds 不能为空数组。"
     }
 
+    if ($null -eq $parsed.PSObject.Properties['expectedPanelFiles'] -or $parsed.expectedPanelFiles -isnot [array]) {
+        throw "LIVE_ACCEPTANCE_TARGET_PANELS_INVALID: '$contractPath' 中的 acceptance-target 缺少必填数组字段 expectedPanelFiles（无面板时显式声明 []）。"
+    }
     $panelList = [System.Collections.Generic.List[string]]::new()
-    if ($null -ne $parsed.PSObject.Properties['expectedPanelFiles'] -and $null -ne $parsed.expectedPanelFiles) {
-        foreach ($pf in @($parsed.expectedPanelFiles)) {
-            if ($pf -isnot [string] -or [string]::IsNullOrWhiteSpace($pf)) {
-                throw "LIVE_ACCEPTANCE_TARGET_PANELS_INVALID: '$contractPath' 中的 expectedPanelFiles 必须为字符串数组。"
-            }
-            $panelList.Add($pf.Trim())
+    foreach ($pf in @($parsed.expectedPanelFiles)) {
+        if ($pf -isnot [string] -or [string]::IsNullOrWhiteSpace($pf)) {
+            throw "LIVE_ACCEPTANCE_TARGET_PANELS_INVALID: '$contractPath' 中的 expectedPanelFiles 必须为非空字符串数组。"
         }
+        $panelList.Add($pf.Trim())
     }
 
-    $incLogin = $false
-    if ($null -ne $parsed.PSObject.Properties['includeLogin'] -and $null -ne $parsed.includeLogin) {
-        if ($parsed.includeLogin -isnot [bool]) {
-            throw "LIVE_ACCEPTANCE_TARGET_INCLUDE_LOGIN_INVALID: '$contractPath' 中的 includeLogin 必须为布尔值。"
-        }
-        $incLogin = [bool]$parsed.includeLogin
+    if ($null -eq $parsed.PSObject.Properties['includeLogin'] -or $parsed.includeLogin -isnot [bool]) {
+        throw "LIVE_ACCEPTANCE_TARGET_INCLUDE_LOGIN_INVALID: '$contractPath' 中的 acceptance-target 缺少必填布尔字段 includeLogin。"
     }
+    $incLogin = [bool]$parsed.includeLogin
 
     return [pscustomobject]@{
         ContractPath       = $contractPath

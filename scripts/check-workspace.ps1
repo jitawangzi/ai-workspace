@@ -280,11 +280,23 @@ if ($Mode -eq 'Syntax') {
         }
     }
 
-    # 6. 校验 .ai-specs/features/*/06_design_contract.md 中已声明的 <!-- acceptance-target: {...} --> JSON 语法与字段类型
+    # 6. 校验 .ai-specs/features/*/06_design_contract.md 中非围栏代码块内已声明的 <!-- acceptance-target: {...} --> JSON 语法与字段类型
     $featuresRoot = Join-Path $specsRoot 'features'
     if (Test-Path -LiteralPath $featuresRoot -PathType Container) {
         foreach ($contractFile in (Get-ChildItem -LiteralPath $featuresRoot -Recurse -File -Filter '06_design_contract.md' -ErrorAction SilentlyContinue)) {
-            $rawContract = [IO.File]::ReadAllText($contractFile.FullName)
+            $contractLines = [IO.File]::ReadLines($contractFile.FullName)
+            $cleanContractLines = [System.Collections.Generic.List[string]]::new()
+            $inContractFence = $false
+            foreach ($cline in $contractLines) {
+                if ($cline -match '^\s*(```|~~~)') {
+                    $inContractFence = -not $inContractFence
+                    continue
+                }
+                if (-not $inContractFence) {
+                    $cleanContractLines.Add($cline)
+                }
+            }
+            $rawContract = $cleanContractLines -join "`n"
             $relContract = [IO.Path]::GetRelativePath($hostRoot, $contractFile.FullName).Replace('\', '/')
             foreach ($atMatch in [regex]::Matches($rawContract, '<!--\s*acceptance-target:\s*(.*?)\s*-->')) {
                 $payload = $atMatch.Groups[1].Value.Trim()

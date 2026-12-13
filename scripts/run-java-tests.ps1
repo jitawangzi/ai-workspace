@@ -23,20 +23,17 @@ if (-not (Test-Path -LiteralPath $stackRunner -PathType Leaf)) {
     throw "STACK_JVM_RUNNER_MISSING: 未找到第 2 层 JVM 测试执行器: $stackRunner"
 }
 
-$forwardArgs = [System.Collections.Generic.List[string]]::new()
-$forwardArgs.Add('-WorkspaceRoot')
-$forwardArgs.Add($hostRoot)
+$forwardArgs = @{
+    WorkspaceRoot = $hostRoot
+}
 if (-not [string]::IsNullOrWhiteSpace($Project)) {
-    $forwardArgs.Add('-Project')
-    $forwardArgs.Add($Project)
+    $forwardArgs['Project'] = $Project
 }
 if (-not [string]::IsNullOrWhiteSpace($Test)) {
-    $forwardArgs.Add('-Test')
-    $forwardArgs.Add($Test)
+    $forwardArgs['Test'] = $Test
 }
 if (-not [string]::IsNullOrWhiteSpace($ExpectedTestsFile)) {
-    $forwardArgs.Add('-ExpectedTestsFile')
-    $forwardArgs.Add($ExpectedTestsFile)
+    $forwardArgs['ExpectedTestsFile'] = $ExpectedTestsFile
 }
 
 & $stackRunner @forwardArgs

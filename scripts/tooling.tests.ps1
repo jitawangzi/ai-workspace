@@ -90,11 +90,45 @@ try {
         [IO.File]::WriteAllText((Join-Path $fakeSpecDir '06_design_contract.md'), "# Demo`n<!-- acceptance-target: {`"moduleIds`":[],`"expectedPanelFiles`":[],`"includeLogin`":false} -->`n")
         $emptyModOut = (& pwsh -NoProfile -File $liveScript 2>&1) | Out-String
         Assert ($LASTEXITCODE -ne 0 -and $emptyModOut -match 'LIVE_ACCEPTANCE_TARGET_MODULES_EMPTY') "Expected fail-closed on empty moduleIds: $emptyModOut"
+
+        # 围栏代码块内的示例注释块不得被当作真实 acceptance-target
+        [IO.File]::WriteAllText((Join-Path $fakeSpecDir '06_design_contract.md'), "# Demo`n``````markdown`n<!-- acceptance-target: {`"moduleIds`":[`"0x15`"],`"expectedPanelFiles`":[],`"includeLogin`":false} -->`n```````n")
+        $fencedOut = (& pwsh -NoProfile -File $liveScript 2>&1) | Out-String
+        Assert ($LASTEXITCODE -ne 0 -and $fencedOut -match 'LIVE_ACCEPTANCE_TARGET_BLOCK_MISSING') "Fenced example acceptance-target must be ignored: $fencedOut"
+
+        # 缺失必填 expectedPanelFiles 或 includeLogin 必须 fail-closed（与 check-workspace.ps1 及 L2 Skill 口径一致）
+        [IO.File]::WriteAllText((Join-Path $fakeSpecDir '06_design_contract.md'), "# Demo`n<!-- acceptance-target: {`"moduleIds`":[`"0x15`"],`"includeLogin`":false} -->`n")
+        $noPanelsOut = (& pwsh -NoProfile -File $liveScript 2>&1) | Out-String
+        Assert ($LASTEXITCODE -ne 0 -and $noPanelsOut -match 'LIVE_ACCEPTANCE_TARGET_PANELS_INVALID') "Missing expectedPanelFiles must fail-closed: $noPanelsOut"
+
+        [IO.File]::WriteAllText((Join-Path $fakeSpecDir '06_design_contract.md'), "# Demo`n<!-- acceptance-target: {`"moduleIds`":[`"0x15`"],`"expectedPanelFiles`":[]} -->`n")
+        $noLoginOut = (& pwsh -NoProfile -File $liveScript 2>&1) | Out-String
+        Assert ($LASTEXITCODE -ne 0 -and $noLoginOut -match 'LIVE_ACCEPTANCE_TARGET_INCLUDE_LOGIN_INVALID') "Missing includeLogin must fail-closed: $noLoginOut"
     } finally {
         $env:AI_SOP_SPEC_DIR = $savedSpecDir
     }
 
-    Write-Output 'PASS: staged-only commit/push, dirty pull rejection, clean fast-forward, current util bytecode priority, gm-panel-check, java-test-evidence and live-acceptance target parsing regressions'
+    # 校验 Q-3 薄转发垫片 run-java-tests.ps1 使用命名参数 splatting 正确转发至 .ai-stack/scripts/run-jvm-tests.ps1
+    $shimHost = Join-Path $fixture 'shim-host'
+    [IO.Directory]::CreateDirectory((Join-Path $shimHost '.ai-workspace/scripts')) | Out-Null
+    [IO.Directory]::CreateDirectory((Join-Path $shimHost '.ai-stack/scripts')) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run-java-tests.ps1') -Destination (Join-Path $shimHost '.ai-workspace/scripts/run-java-tests.ps1')
+    $mockJvmRunner = @'
+param(
+    [string]$WorkspaceRoot = '',
+    [ValidateSet('Auto', 'Maven', 'Gradle')][string]$BuildTool = 'Auto',
+    [string]$Project = '',
+    [string]$Test = '',
+    [string]$ExpectedTestsFile = ''
+)
+Write-Output ("SHIM_FORWARDED: ws={0}|tool={1}|proj={2}|test={3}|exp={4}" -f $WorkspaceRoot, $BuildTool, $Project, $Test, $ExpectedTestsFile)
+exit 0
+'@
+    [IO.File]::WriteAllText((Join-Path $shimHost '.ai-stack/scripts/run-jvm-tests.ps1'), $mockJvmRunner)
+    $shimOut = (& pwsh -NoProfile -File (Join-Path $shimHost '.ai-workspace/scripts/run-java-tests.ps1') -Project 'core' -Test 'TagManagerTest' -ExpectedTestsFile 'smoke.json' 2>&1) | Out-String
+    Assert ($LASTEXITCODE -eq 0 -and $shimOut -match 'SHIM_FORWARDED: ws=.*shim-host\|tool=Auto\|proj=core\|test=TagManagerTest\|exp=smoke\.json') "run-java-tests.ps1 failed named-parameter forwarding: $shimOut"
+
+    Write-Output 'PASS: staged-only commit/push, dirty pull rejection, clean fast-forward, current util bytecode priority, gm-panel-check, java-test-evidence, run-java-tests shim and live-acceptance target parsing regressions'
 } finally {
     $physical=Resolve-PhysicalPathIdentity $fixture
     $temp=(Resolve-PhysicalPathIdentity ([IO.Path]::GetTempPath())).TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar
