@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
     回归验证 check-gm-panel.ps1 的分类白名单、占位符拦截、简陋业务页拦截、去注释单封装兼容、@gm-panel-coverage 声明与实现交叉校验、noStaticConfig、三主题色值、JS 语法错误、标准骨架实例化以及仓库真实面板全量通过率。

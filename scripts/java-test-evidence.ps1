@@ -33,7 +33,9 @@ function Assert-JavaTestEvidence {
         [System.IO.FileInfo[]]$ReportFiles = @(),
         [System.Collections.IDictionary]$Before = @{},
         [AllowEmptyCollection()]
-        [string[]]$ExpectedTests = @()
+        [string[]]$ExpectedTests = @(),
+        [AllowEmptyString()]
+        [string]$RequestedTestSelector = ''
     )
-    return (Assert-JvmTestEvidence -ReportFiles $ReportFiles -Before $Before -ExpectedTests $ExpectedTests)
+    return (Assert-JvmTestEvidence -ReportFiles $ReportFiles -Before $Before -ExpectedTests $ExpectedTests -RequestedTestSelector $RequestedTestSelector)
 }

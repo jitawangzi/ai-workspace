@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
     准备独立本机制品快照；仅启动指定快照的 Game/Login，并用本次标识精确管理进程。

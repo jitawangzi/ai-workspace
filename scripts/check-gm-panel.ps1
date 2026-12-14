@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
     静态校验 gm-console/panels/*.html 业务功能测试页：文件名规范、@gm-panel 元数据与分类白名单、业务页四段式结构与能力契约、@gm-panel-coverage 声明与实现交叉核验、Node vm.Script 语法与三主题色值硬编码检查。

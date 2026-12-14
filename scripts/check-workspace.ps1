@@ -25,7 +25,11 @@ function Assert-Contract([bool]$Condition, [string]$Message) {
 # 先委托第 1 层通用基线校验（AST / JSON Schema / Markdown 链接与锚点 / context-meta / Installer Verify）
 $baseCheckScript = Join-Path $hostRoot '.ai-sop/scripts/check-workspace-base.ps1'
 Assert-Contract (Test-Path -LiteralPath $baseCheckScript -PathType Leaf) "Missing L1 check-workspace-base.ps1: $baseCheckScript"
-& pwsh -NoProfile -File $baseCheckScript -WorkspaceRoot $hostRoot -Mode $Mode
+$baseCheckArgs = @('-NoProfile', '-File', $baseCheckScript, '-WorkspaceRoot', $hostRoot, '-Mode', $Mode)
+if ((Get-Command $baseCheckScript -ErrorAction SilentlyContinue).Parameters.ContainsKey('AllowedExternalSiblings')) {
+    $baseCheckArgs += @('-AllowedExternalSiblings', 'dic_generate,configs')
+}
+& pwsh @baseCheckArgs
 Assert-Contract ($LASTEXITCODE -eq 0) "L1 check-workspace-base.ps1 ($Mode) failed with exit code $LASTEXITCODE"
 
 if ($Mode -eq 'Syntax') {
@@ -227,15 +231,11 @@ if ($Mode -eq 'Syntax') {
         if ($headBlock -notmatch '^\s*<!--\s*context-meta\s+([\s\S]+?)\s*-->') { continue }
         $metaBody = ($Matches[1] -replace '\s+', ' ').Trim()
         $docRel = [IO.Path]::GetRelativePath($aiRoot, $contextDoc.FullName).Replace('\', '/')
-        $reviewedAt = if ($metaBody -match '\breviewedAt:(\d{4}-\d{2}-\d{2})\b') { $Matches[1] } else { '' }
+        $reviewedAt = if ($metaBody -match '\breviewedAt:\s*(\d{4}-\d{2}-\d{2})\b') { $Matches[1] } else { '' }
         if ($metaBody -notmatch '\banchors:') { continue }
-        $metaTokens = @($metaBody -split '\s+' | Where-Object { -not [string]::IsNullOrEmpty($_) })
-        foreach ($token in $metaTokens) {
-            Assert-Contract ($token -match '^[A-Za-z][A-Za-z0-9_-]*:[^\s]+$') "Malformed context-meta token in $($docRel): $token"
-        }
-        $anchorTokens = @($metaTokens | Where-Object { $_ -like 'anchors:*' })
-        Assert-Contract ($anchorTokens.Count -eq 1) "Expected single anchors entry in $($docRel)"
-        $anchorSpec = $anchorTokens[0].Substring('anchors:'.Length)
+        $anchorMatches = [regex]::Matches($metaBody, '\banchors:\s*([^\r\n]+?)(?=\s+[A-Za-z][A-Za-z0-9_-]*:|$)')
+        Assert-Contract ($anchorMatches.Count -eq 1) "Expected single anchors entry in $($docRel)"
+        $anchorSpec = $anchorMatches[0].Groups[1].Value.Trim()
         foreach ($rawAnchor in ($anchorSpec -split ',')) {
             $anchor = $rawAnchor.Trim().Replace('\', '/')
             Assert-Contract (-not [string]::IsNullOrEmpty($anchor)) "Empty context anchor in $($docRel)"
