@@ -301,7 +301,7 @@ if ($Mode -eq 'Syntax') {
             }
             $rawContract = $cleanContractLines -join "`n"
             # Multi-backtick-aware inline code span stripping (avoids swallowing content between two ``...`` spans)
-            $rawContract = [regex]::Replace($rawContract, '(`+)(?!`)(?:(?!\1)[^\r\n])*\1', '')
+            $rawContract = [regex]::Replace($rawContract, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
             $relContract = [IO.Path]::GetRelativePath($hostRoot, $contractFile.FullName).Replace('\', '/')
             foreach ($atMatch in [regex]::Matches($rawContract, '<!--\s*acceptance-target:\s*(.*?)\s*-->')) {
                 $payload = $atMatch.Groups[1].Value.Trim()

@@ -79,7 +79,7 @@ function Resolve-AcceptanceTargetFromSpec {
         }
     }
     $content = $cleanLines -join "`n"
-    $content = [regex]::Replace($content, '(`+)(?!`)(?:(?!\1)[^\r\n])*\1', '')
+    $content = [regex]::Replace($content, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
     $match = [regex]::Match($content, '<!--\s*acceptance-target:\s*(\{[^\r\n]*\})\s*-->')
     if (-not $match.Success) {
         throw "LIVE_ACCEPTANCE_TARGET_BLOCK_MISSING: '$contractPath' 中未声明单行 <!-- acceptance-target: {`"moduleIds`":[...],`"expectedPanelFiles`":[...],`"includeLogin`":false} --> 块。"
