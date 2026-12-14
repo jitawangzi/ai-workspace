@@ -1,3 +1,4 @@
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-14 expiresAt:2027-06 -->
 # 游戏服务器逻辑专项审计（兼容索引）
 
 本文件已随三层架构演进拆分为两层维护，保留本路径以兼容历史引用：

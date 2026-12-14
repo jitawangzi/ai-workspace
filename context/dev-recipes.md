@@ -29,7 +29,7 @@
    - 常规编译与定向测试命令：
      ```powershell
      mvn -B '-DskipTests' test-compile
-     pwsh -NoProfile -File ./.ai-workspace/scripts/run-java-tests.ps1 -Project game -Test <测试类名>
+     pwsh -NoProfile -File ./.ai-stack/scripts/run-jvm-tests.ps1 -Project game -Test <测试类名>
      ```
    - 涉及持久化变更时，必须补冷重载断言（单测用 `CborSnappyUtil.decompress(...)`，联调用 `flushAndColdReload()`）。
 

@@ -1,3 +1,4 @@
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-14 expiresAt:2027-06 -->
 # 状态一致性与恢复验证
 
 按变更范围复用现有用例，不把下表作为每次修改的全量必跑清单。相关入口：Profile `state-integrity`，通过已有 Java 运行器执行 game 模块中四组测试，并逐方法核对 `test-suites/state-integrity.json`，缺失、跳过、失败均不能由其他成功补足。

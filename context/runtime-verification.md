@@ -1,3 +1,4 @@
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-14 expiresAt:2027-06 -->
 # 联调的运行目标证据
 
 本规则用于联调结论，不改变 T1/T2/T3 或 Complete 条件。纯进程内测试继续使用现有 Profile。

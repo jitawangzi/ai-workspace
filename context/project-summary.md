@@ -4,7 +4,7 @@
 ## 1. 项目背景
 本项目是一个基于 **Java (JDK 21)** + **Vert.x 5** 的高性能游戏服务端，核心目标是提供**安全**、**一致**与**高效**的开发与测试体验。
 
-完整双轨布局、五仓边界与人/AI 导航地图见 [项目根 README](../../README.md)；人类可读系统拓扑与故障边界参考 [doc/01_系统架构设计全景文档.md](../../doc/01_系统架构设计全景文档.md)（AI 日常规范以 `.ai-workspace/context/` 为唯一真源）。
+完整双轨布局、六仓边界与人/AI 导航地图见 [项目根 README](../../README.md)；人类可读系统拓扑与故障边界参考 [doc/01_系统架构设计全景文档.md](../../doc/01_系统架构设计全景文档.md)（AI 日常规范以 `.ai-workspace/context/` 为唯一真源）。
 
 ## 2. 工程模块与外部依赖目录
 根 `pom.xml` 声明七个 Maven 模块（Java release=21，默认 `skipTests=true`），外加控制台、文档与平级配置仓库：
@@ -33,7 +33,7 @@
 ## 5. 核心规范快速路由
 - **流程 SOP 入口**：[AGENTS.md](../../AGENTS.md)（通用引擎在 `.ai-sop/`，投影产物禁止手改）
 - **知识总索引（含 `doc/` 与排障手册）**：[context/README.md](README.md)
-- **工具链、验证 Profile 与五仓归属**：[project-tooling.md](project-tooling.md)
+- **工具链、验证 Profile 与六仓归属**：[project-tooling.md](project-tooling.md)
 - **编码规范、模块地图与实战配方**：[coding-style.md](coding-style.md) · [ai-coding.md](ai-coding.md) · [module-map.md](module-map.md) · [dev-recipes.md](dev-recipes.md)
 - **协议、配表与测试**：[proto-rules.md](proto-rules.md) · [config-rules.md](config-rules.md) · [client-test.md](client-test.md)
 - **本服功能规格与任务**：[.ai-specs/README.md](../../.ai-specs/README.md)（`.ai-specs/features/`）

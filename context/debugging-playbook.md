@@ -50,7 +50,7 @@
 
 - **执行命令（关键坑）**：根 `pom.xml` 默认 `<skipTests>true</skipTests>`，且本机 Maven 默认 Surefire 2.12.4 **不跑 JUnit 5**，切勿直接运行裸 `mvn test`。统一使用：
   ```powershell
-  pwsh -NoProfile -File ./.ai-workspace/scripts/run-java-tests.ps1 -Project game -Test <测试类名>
+  pwsh -NoProfile -File ./.ai-stack/scripts/run-jvm-tests.ps1 -Project game -Test <测试类名>
   ```
   （正式修复在 SOP 任务内通过 `Task Run` 留证，Profile 见 [project-tooling.md](project-tooling.md)。）
 - **Mock 基础设施现状**：依赖 JUnit 5 (`5.11.3`) + `awaitility`，**未引入 Mockito**。遇到静态单例（`ServerContext`、`PlayerManager`、`*Manager.instance()`）时，测试类必须标 `@Isolated`，用轻量手写替身或反射注入，并在 `@AfterEach`/`@AfterAll`/`AutoCloseable.close()` 中**还原原引用**。

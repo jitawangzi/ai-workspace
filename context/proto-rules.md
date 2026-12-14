@@ -1,3 +1,4 @@
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-14 expiresAt:2027-06 -->
 # 通讯协议规范 (Protocol Specification)
 
 本文档旨在规范客户端与服务端之间的通讯协议设计。协议基于 Google Protobuf 3 (`proto3`) 定义，涵盖文件管理、命名规则、ID 分配、代码生成配置及数据同步策略。
