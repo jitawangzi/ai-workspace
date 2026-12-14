@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
     只读检查工作区脚本/配置或迁移契约（先委托 L1 check-workspace-base.ps1 执行通用基线，再叠加本服私有契约检查），不替代 Java 编译与业务测试。
@@ -220,9 +220,9 @@ if ($Mode -eq 'Syntax') {
     $hasStackGit = Test-Path -LiteralPath (Join-Path $stackRoot '.git')
     $anchorDateCache = @{}
     foreach ($contextDoc in (Get-ChildItem -LiteralPath (Join-Path $aiRoot 'context') -Recurse -File -Filter '*.md')) {
-        $firstLine = [string](Get-Content -LiteralPath $contextDoc.FullName -TotalCount 1)
-        if ($firstLine -notmatch '^<!--\s*context-meta\s+(.+?)\s*-->') { continue }
-        $metaBody = $Matches[1].Trim()
+        $headBlock = ((Get-Content -LiteralPath $contextDoc.FullName -TotalCount 8) -join "`n")
+        if ($headBlock -notmatch '^\s*<!--\s*context-meta\s+([\s\S]+?)\s*-->') { continue }
+        $metaBody = ($Matches[1] -replace '\s+', ' ').Trim()
         $docRel = [IO.Path]::GetRelativePath($aiRoot, $contextDoc.FullName).Replace('\', '/')
         $reviewedAt = if ($metaBody -match '\breviewedAt:(\d{4}-\d{2}-\d{2})\b') { $Matches[1] } else { '' }
         if ($metaBody -notmatch '\banchors:') { continue }
@@ -297,6 +297,7 @@ if ($Mode -eq 'Syntax') {
                 }
             }
             $rawContract = $cleanContractLines -join "`n"
+            $rawContract = [regex]::Replace($rawContract, '`[^`\r\n]+`', '')
             $relContract = [IO.Path]::GetRelativePath($hostRoot, $contractFile.FullName).Replace('\', '/')
             foreach ($atMatch in [regex]::Matches($rawContract, '<!--\s*acceptance-target:\s*(.*?)\s*-->')) {
                 $payload = $atMatch.Groups[1].Value.Trim()

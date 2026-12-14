@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
     在新源码副本中执行支付凭证反证；保留原版、两个独立变异及恢复版的原始材料。
@@ -26,7 +26,7 @@ foreach($stackScript in @('.ai-stack/scripts/run-jvm-tests.ps1','.ai-stack/scrip
         $paths+=$stackScript
     }
 }
-foreach($module in @('util','protocol','core','game','login','simulationclient')){
+foreach($module in @('hotupdate-agent','util','protocol','core','game','login','simulationclient')){
     $paths+="$module/pom.xml"
     $base=Join-Path $Workspace "$module/src"
     if(Test-Path -LiteralPath $base){

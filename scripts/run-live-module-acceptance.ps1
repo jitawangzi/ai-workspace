@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
     在真实服务器集群环境 (GameServer + CrossServer + LoginServer) 中运行一个或多个模块的双轨自动化验收套件。
@@ -79,6 +79,7 @@ function Resolve-AcceptanceTargetFromSpec {
         }
     }
     $content = $cleanLines -join "`n"
+    $content = [regex]::Replace($content, '`[^`\r\n]+`', '')
     $match = [regex]::Match($content, '<!--\s*acceptance-target:\s*(\{[^\r\n]*\})\s*-->')
     if (-not $match.Success) {
         throw "LIVE_ACCEPTANCE_TARGET_BLOCK_MISSING: '$contractPath' 中未声明单行 <!-- acceptance-target: {`"moduleIds`":[...],`"expectedPanelFiles`":[...],`"includeLogin`":false} --> 块。"

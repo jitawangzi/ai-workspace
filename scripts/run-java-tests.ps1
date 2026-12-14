@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
     兼容薄转发垫片：保留历史参数签名并委托第 2 层 .ai-stack/scripts/run-jvm-tests.ps1 执行 JVM 测试与防假绿门禁。
@@ -13,7 +13,9 @@
 param(
     [string]$Project,
     [string]$Test,
-    [string]$ExpectedTestsFile
+    [string]$ExpectedTestsFile,
+    [string]$SurefireVersion = '',
+    [string[]]$ExtraArgs = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,6 +36,12 @@ if (-not [string]::IsNullOrWhiteSpace($Test)) {
 }
 if (-not [string]::IsNullOrWhiteSpace($ExpectedTestsFile)) {
     $forwardArgs['ExpectedTestsFile'] = $ExpectedTestsFile
+}
+if (-not [string]::IsNullOrWhiteSpace($SurefireVersion)) {
+    $forwardArgs['SurefireVersion'] = $SurefireVersion
+}
+if ($null -ne $ExtraArgs -and $ExtraArgs.Count -gt 0) {
+    $forwardArgs['ExtraArgs'] = $ExtraArgs
 }
 
 & $stackRunner @forwardArgs

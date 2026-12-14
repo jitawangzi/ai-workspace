@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
     在脚本所属仓库同步，仅提交已暂存内容或执行 fast-forward 拉取。
@@ -21,7 +21,16 @@ try {
     if ($Action -eq 'Pull') {
         $dirty=Invoke-Git @('status','--porcelain')
         if ($dirty) { throw '工作树有未提交内容，请先检查并处理，再拉取。' }
+        $beforeHead = (Invoke-Git @('rev-parse','HEAD') | Out-String).Trim()
         Invoke-Git @('pull','--ff-only')
+        $afterHead = (Invoke-Git @('rev-parse','HEAD') | Out-String).Trim()
+        $parentEntry = Join-Path (Split-Path -Parent $repo) 'ai-sop.ps1'
+        if ((Split-Path -Leaf $repo) -ieq '.ai-workspace' -and $beforeHead -cne $afterHead -and (Test-Path -LiteralPath $parentEntry -PathType Leaf)) {
+            $changed = @(Invoke-Git @('diff','--name-only',$beforeHead,$afterHead))
+            if (@($changed | Where-Object { $_ -match '^(?:skills|agents)/' }).Count -gt 0) {
+                Write-Host "提示：.ai-workspace/skills 或 agents 已更新，请回到宿主根目录执行 'pwsh -NoProfile -File ./ai-sop.ps1 Update'（或 Install）刷新三层 Skill 投影。" -ForegroundColor Yellow
+            }
+        }
     } else {
         & git -C $repo diff --cached --quiet
         $diffExit=$LASTEXITCODE
