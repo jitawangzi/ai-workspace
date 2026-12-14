@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
     兼容薄转发垫片：保留历史参数签名并委托第 2 层 .ai-stack/scripts/run-jvm-tests.ps1 执行 JVM 测试与防假绿门禁。

@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
     只读检查工作区脚本/配置或迁移契约（先委托 L1 check-workspace-base.ps1 执行通用基线，再叠加本服私有契约检查），不替代 Java 编译与业务测试。
@@ -208,9 +208,12 @@ if ($Mode -eq 'Syntax') {
     $hostPolicy = Get-Content -LiteralPath (Join-Path $aiRoot 'context/project-policy.json') -Raw | ConvertFrom-Json
     Assert-Contract ($hostPolicy.vcsDeliveryPolicy -and $hostPolicy.vcsDeliveryPolicy.hostCode -in @('manual', 'local-commit-only', 'auto-push')) 'Host project-policy.json must declare a valid vcsDeliveryPolicy.hostCode'
 
-    # 5. context-meta 新鲜度与锚点 Git 过期软提醒（适配平铺 .ai-specs 与 .ai-stack）
+    # 5. context-meta 新鲜度与锚点 Git 过期软提醒（适配平铺 .ai-specs 与 .ai-stack，支持多行头）
     foreach ($name in @('project-summary.md', 'coding-style.md', 'business-logic-pattern.md', 'project-tooling.md', 'defect-checkpoints.md')) {
-        Assert-Contract ((Get-Content -LiteralPath (Join-Path $aiRoot "context/$name") -First 1) -match '^<!-- context-meta .*reviewedAt:.*expiresAt:') "Missing freshness metadata: $name"
+        $coreHead = ((Get-Content -LiteralPath (Join-Path $aiRoot "context/$name") -TotalCount 8) -join "`n")
+        $metaInner = if ($coreHead -match '^\s*<!--\s*context-meta\s+([\s\S]+?)\s*-->') { $Matches[1] } else { '' }
+        $hasMeta = (-not [string]::IsNullOrEmpty($metaInner)) -and ($metaInner -match '\breviewedAt:') -and ($metaInner -match '\bexpiresAt:')
+        Assert-Contract $hasMeta "Missing freshness metadata: $name"
     }
     $hostRootPrefix = $hostRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
     $protocolRoot = Join-Path $hostRoot 'protocol'
@@ -297,7 +300,8 @@ if ($Mode -eq 'Syntax') {
                 }
             }
             $rawContract = $cleanContractLines -join "`n"
-            $rawContract = [regex]::Replace($rawContract, '`[^`\r\n]+`', '')
+            # Multi-backtick-aware inline code span stripping (avoids swallowing content between two ``...`` spans)
+            $rawContract = [regex]::Replace($rawContract, '(`+)(?!`)(?:(?!\1)[^\r\n])*\1', '')
             $relContract = [IO.Path]::GetRelativePath($hostRoot, $contractFile.FullName).Replace('\', '/')
             foreach ($atMatch in [regex]::Matches($rawContract, '<!--\s*acceptance-target:\s*(.*?)\s*-->')) {
                 $payload = $atMatch.Groups[1].Value.Trim()

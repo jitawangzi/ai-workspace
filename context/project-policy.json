@@ -8,17 +8,17 @@
     "custom": [
       {
         "trigger": "HOST_PLAYER_HELPER_MUTATION",
-        "pattern": "(?im)^\\+\\s*.*?\\bPlayerHelper\\.(?:addResources|delResources|refreshDay|sendProtocol)\\b",
+        "pattern": "(?im)^\\+(?!\\+\\+)\\s*.*?\\bPlayerHelper\\.(?:addResources|delResources|refreshDay|sendProtocol)\\b",
         "detail": "Modified host PlayerHelper resource/day/push call; verify OpType, batch deduplication, and response reward mapping."
       },
       {
         "trigger": "HOST_PERSISTENCE_CONTRACT",
-        "pattern": "(?im)^\\+\\s*.*?\\b(?:CborSnappyUtil|DbEntity|PlayerSaveCoordinator|alwaysStoreDataInStandaloneTable)\\b",
+        "pattern": "(?im)^\\+(?!\\+\\+)\\s*.*?\\b(?:CborSnappyUtil|DbEntity|PlayerSaveCoordinator|alwaysStoreDataInStandaloneTable)\\b",
         "detail": "Modified host persistence or snapshot serialization boundary; verify cold-reload test coverage and crash window semantics."
       },
       {
         "trigger": "HOST_PROTOCOL_AND_CROSS_RPC",
-        "pattern": "(?im)^\\+\\s*.*?\\b(?:PbProtocol\\.|ServerHelper\\.get(?:Guild|CrossActivity|Player|AllServer|RemoteLogin)\\w*Proxy)\\b",
+        "pattern": "(?im)^\\+(?!\\+\\+)\\s*.*?\\b(?:PbProtocol\\.|ServerHelper\\.get(?:Guild|CrossActivity|Player|AllServer|RemoteLogin)\\w*Proxy)\\b",
         "detail": "Modified host Protobuf protocol binding or CrossServer/LoginServer RPC proxy; verify handler registration and remote boundary handling."
       }
     ]

@@ -45,7 +45,7 @@ try {
     $beforeIndex=(Get-FileHash -LiteralPath (Join-Path $other '.git/index')).Hash
     $beforeWork=(Get-FileHash -LiteralPath (Join-Path $other tracked.txt)).Hash
     $beforeStaged=(Get-FileHash -LiteralPath (Join-Path $other staged.txt)).Hash
-    foreach($module in @('util','protocol','core','game','login','simulationclient')){
+    foreach($module in @('hotupdate-agent','util','protocol','core','game','login','simulationclient')){
         [IO.Directory]::CreateDirectory((Join-Path $fixture $module))|Out-Null
         [IO.File]::WriteAllText((Join-Path $fixture "$module/pom.xml"),'<project />')
     }

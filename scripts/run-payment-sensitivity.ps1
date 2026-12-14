@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
     在新源码副本中执行支付凭证反证；保留原版、两个独立变异及恢复版的原始材料。
