@@ -8,12 +8,29 @@
     提交说明，省略时交互输入。
 #>
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('Commit','Pull')][string]$Action,[string]$Message)
+param(
+    [Parameter(Mandatory)][ValidateSet('Commit','Pull')][string]$Action,
+    [string]$Message,
+    [switch]$NoPush
+)
 $ErrorActionPreference='Stop'
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 function Invoke-Git([string[]]$GitArguments) {
     & git -C $repo @GitArguments
     if ($LASTEXITCODE -ne 0) { throw "Git failed ($LASTEXITCODE): $($GitArguments[0])" }
+}
+function Test-ShouldSkipPushByPolicy {
+    $hostParent = Split-Path -Parent $repo
+    $leaf = Split-Path -Leaf $repo
+    $policyPath = Join-Path $hostParent '.ai-workspace/context/project-policy.json'
+    if (-not (Test-Path -LiteralPath $policyPath -PathType Leaf)) { return $false }
+    try {
+        $pol = Get-Content -LiteralPath $policyPath -Raw | ConvertFrom-Json -ErrorAction Stop
+        $vcs = $pol.vcsDeliveryPolicy
+        if ($null -eq $vcs) { return $false }
+        $modeVal = if ($leaf -ieq '.ai-workspace') { [string]$vcs.aiWorkspace } elseif ($leaf -ieq '.ai-specs') { [string]$vcs.aiSpecs } else { '' }
+        return ($modeVal -in @('local-commit-only', 'manual'))
+    } catch { return $false }
 }
 try {
     $actual=Invoke-Git @('rev-parse','--show-toplevel')
@@ -42,7 +59,11 @@ try {
         if ([string]::IsNullOrWhiteSpace($Message)) { $Message=Read-Host '提交说明' }
         if ([string]::IsNullOrWhiteSpace($Message)) { throw '提交说明不能为空。' }
         Invoke-Git @('commit','-m',$Message)
-        Invoke-Git @('push')
+        if ($NoPush -or (Test-ShouldSkipPushByPolicy)) {
+            Write-Host '已完成本地提交（按 -NoPush 或 vcsDeliveryPolicy 策略跳过 git push）。' -ForegroundColor Yellow
+        } else {
+            Invoke-Git @('push')
+        }
     }
 } catch {
     [Console]::Error.WriteLine($_.ToString())

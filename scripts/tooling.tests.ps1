@@ -104,9 +104,22 @@ try {
         [IO.File]::WriteAllText((Join-Path $fakeSpecDir '06_design_contract.md'), "# Demo`n<!-- acceptance-target: {`"moduleIds`":[`"0x15`"],`"expectedPanelFiles`":[]} -->`n")
         $noLoginOut = (& pwsh -NoProfile -File $liveScript 2>&1) | Out-String
         Assert ($LASTEXITCODE -ne 0 -and $noLoginOut -match 'LIVE_ACCEPTANCE_TARGET_INCLUDE_LOGIN_INVALID') "Missing includeLogin must fail-closed: $noLoginOut"
+
+        # 重复 acceptance-target 注释块必须 fail-closed（与 check-workspace.ps1 保持一致）
+        [IO.File]::WriteAllText((Join-Path $fakeSpecDir '06_design_contract.md'), "# Demo`n<!-- acceptance-target: {`"moduleIds`":[`"0x15`"],`"expectedPanelFiles`":[],`"includeLogin`":false} -->`n<!-- acceptance-target: {`"moduleIds`":[`"0x16`"],`"expectedPanelFiles`":[],`"includeLogin`":false} -->`n")
+        $dupOut = (& pwsh -NoProfile -File $liveScript 2>&1) | Out-String
+        Assert ($LASTEXITCODE -ne 0 -and $dupOut -match 'LIVE_ACCEPTANCE_TARGET_DUPLICATE') "Duplicate acceptance-target blocks must fail-closed: $dupOut"
     } finally {
         $env:AI_SOP_SPEC_DIR = $savedSpecDir
     }
+
+    # 校验 sync-repository.ps1 -NoPush 仅本地提交不推送
+    $remoteHeadBeforeNoPush = (Invoke-FixtureGit @('-C',$remote,'rev-parse','refs/heads/main')).Trim()
+    [IO.File]::WriteAllText((Join-Path $repo 'tracked.txt'),'local only change')
+    Invoke-FixtureGit @('-C',$repo,'add','tracked.txt')
+    & pwsh -NoProfile -File (Join-Path $scripts 'sync-repository.ps1') -Action Commit -Message 'local only' -NoPush
+    Assert ($LASTEXITCODE -eq 0) 'sync-repository.ps1 -NoPush commit failed'
+    Assert (((Invoke-FixtureGit @('-C',$remote,'rev-parse','refs/heads/main')).Trim()) -eq $remoteHeadBeforeNoPush) '-NoPush must not push to remote'
 
     # 校验 Q-3 薄转发垫片 run-java-tests.ps1 使用命名参数 splatting 正确转发至 .ai-stack/scripts/run-jvm-tests.ps1
     $shimHost = Join-Path $fixture 'shim-host'

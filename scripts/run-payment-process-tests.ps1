@@ -40,7 +40,7 @@ try {
     Push-Location $root
     try {
         $testStarted=[DateTime]::UtcNow
-        & pwsh -NoProfile -File ./.ai-workspace/scripts/run-java-tests.ps1 -Project game -Test PaymentProcessRecoveryIT -ExpectedTestsFile ./game/src/test/resources/payment-process-recovery-expected.json *> (Join-Path $runtime 'tests.log')
+        & pwsh -NoProfile -File ./.ai-stack/scripts/run-jvm-tests.ps1 -Project game -Test PaymentProcessRecoveryIT -ExpectedTestsFile ./game/src/test/resources/payment-process-recovery-expected.json *> (Join-Path $runtime 'tests.log')
         $code=$LASTEXITCODE
         $report=Join-Path $root 'game/target/surefire-reports/TEST-cn.game.games.net.game.helper.PaymentProcessRecoveryIT.xml'
         if((Test-Path -LiteralPath $report) -and (Get-Item -LiteralPath $report).LastWriteTimeUtc -ge $testStarted){

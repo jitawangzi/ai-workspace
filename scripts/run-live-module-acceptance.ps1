@@ -80,6 +80,10 @@ function Resolve-AcceptanceTargetFromSpec {
     }
     $content = $cleanLines -join "`n"
     $content = [regex]::Replace($content, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
+    $allMatches = [regex]::Matches($content, '(?s)<!--\s*acceptance-target:(.*?)-->')
+    if ($allMatches.Count -gt 1) {
+        throw "LIVE_ACCEPTANCE_TARGET_DUPLICATE: '$contractPath' 中存在 $($allMatches.Count) 个 acceptance-target 注释块，仅允许声明 1 个。"
+    }
     $match = [regex]::Match($content, '<!--\s*acceptance-target:\s*(\{[^\r\n]*\})\s*-->')
     if (-not $match.Success) {
         throw "LIVE_ACCEPTANCE_TARGET_BLOCK_MISSING: '$contractPath' 中未声明单行 <!-- acceptance-target: {`"moduleIds`":[...],`"expectedPanelFiles`":[...],`"includeLogin`":false} --> 块。"
