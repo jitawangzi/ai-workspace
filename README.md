@@ -54,8 +54,8 @@ git -C .ai-workspace diff --cached
 
 ## 在新机器恢复完整工作区
 
-1. 克隆宿主 `server.git` 与独立 `protocol.git`，核对本机 JDK 21、Maven、PowerShell 7 与外部 `../configs`、`../dic_generate`。
-2. 按官方安装锁初始化 `.ai-sop/` 并投影入口文件（`tools/ai-sop/install-ai-sop.ps1`）。
-3. 克隆 `agent-sop-java-game.git` 到 `.ai-stack/`，克隆 `ai-workspace.git` 到 `.ai-workspace/`，克隆 `game_specs.git` 到 `.ai-specs/`。
-4. 从宿主根运行 `ai-sop.ps1 Install`、`Verify`、`Doctor`、`Check` 与 `workspace-contract` 校验；客户端 Hook 按引擎 `HARNESS_ADAPTERS` 文档启用。
+1. 克隆宿主 `server.git` 与独立 `protocol.git`，核对本机 JDK 21、Maven、PowerShell 7 与可选外部兄弟目录 `../configs`、`../dic_generate`。
+2. 克隆独立仓 `ai-workspace.git` 到 `.ai-workspace/`、克隆 `game_specs.git` 到 `.ai-specs/`。
+3. 在宿主根执行一次 `pwsh -NoProfile -File ./ai-sop.ps1 Install`（一步自动初始化 `.ai-sop/` 子模块、按 `tools/ai-sop/ai-stack.lock.json` 恢复锁定版本 `.ai-stack/`、生成完整 `L1 → L2 → L3` 投影，并运行 `Verify` 与 `Doctor` 自检）。
+4. 按需运行 `pwsh -NoProfile -File ./ai-sop.ps1 Check` 与 `workspace-contract` 校验；客户端 Hook 按引擎 `HARNESS_ADAPTERS` 文档启用。
 5. 跨机器续做任务须先在原处 `Suspend`，同步代码与 `.ai-specs` 后在接收处 `Resume`，不得复制本机 Session/Grant 权限文件。
