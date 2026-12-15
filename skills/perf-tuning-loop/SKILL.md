@@ -1,0 +1,162 @@
+---
+name: perf-tuning-loop
+description: 面向本 Java 游戏服务端的自主「压测 → 热点剖析（JDK 25 JFR / 虚拟线程 / GC）→ 精准优化 → 正确性回归 → Linux test 重部署 → 量化复测 → 保留/回滚」闭环调优 Skill。严禁指向生产环境，内置正确性红线、单假设迭代纪律与最大轮次熔断机制。
+---
+
+# Perf Tuning Loop Skill（自主压测与性能热点调优闭环）
+
+> **真源与架构边界声明**：
+> - 本 Skill 唯一真源位于 `.ai-workspace/skills/perf-tuning-loop/SKILL.md`（随 `.ai-workspace.git` 版本控制，经安装器投影至 `.agents/skills/` 与 `.claude/skills/`）；不修改 `.ai-sop/` 与 `.ai-stack/` 只读治理层。
+> - 运行时运维脚本与压测编排器位于独立仓库 `ops/`（`game-ops.git`），详见 [linux-ops-and-perf.md](../../context/linux-ops-and-perf.md)。
+> - **SOP 档位纪律**：常规热点局部优化默认遵循宿主根 [AGENTS.md](../../../AGENTS.md) **T2**（必须先 `Task Start` 后再修改任何业务源码，遵守五大高危触发器，涉及持久化/跨服/核心公共分发路由重构时主动建议升级 T3）；收尾必须真实执行编译、相关单测与 `RecordSync` / `Task Complete`。
+
+---
+
+## 一、铁律与安全护栏（Hard Guardrails）
+
+在启动或执行任意迭代前，必须无条件遵守以下 6 条红线：
+
+1. **严禁触碰生产环境**：只允许针对 `-Env test`（或独立非生产压测环境）执行压测、采样与自动重部署；任何指向 `prod` / `PRODUCTION` 的压测或采样请求必须立即拒绝。
+2. **绝不以牺牲正确性换取跑分**：禁止为了提升 RPS/降低延迟而删除参数校验、跳过事务/持久化保存、去掉必要的幂等与锁保护、吞掉异常或改为有数据竞态的不安全写法；必须遵守 [coding-style.md](../../context/coding-style.md) 与 [defect-checkpoints.md](../../context/defect-checkpoints.md)。
+3. **单假设单迭代（One Hypothesis Per Iteration）**：每轮只改一个明确的瓶颈点（如消除某热点路径重复序列化、移除虚拟线程内 `synchronized` 导致的 Pinning、优化 N+1 SQL/Redis 往返或对象分配风暴），禁止一轮同时混改多个无关子系统导致无法归因。
+4. **先本地正确性门禁，再远程部署**：每次修改 Java 代码后，必须先通过 `mvn compile` 与受影响模块定向 JUnit 回归（必要时附 `gm-panel-check` / `module-acceptance-platform`），**严禁把未通过单测的代码直接部署到 Linux 压测**。
+5. **同口径量化复测，负优化立即回滚**：基线与每轮复测必须保持完全一致的负载参数（`BotCount`、`BotSendIntervalMs`、`DurationMinutes`、`WarmupSeconds`、`ProfileDurationSeconds`、`ProtocolFilter`）；若响应率下降、错误率升高、或核心延迟/吞吐未改善反退化，立即回滚本轮源码修改（必要时通过 `deploy.ps1 -Action rollback` 恢复远端服务）并记录无效假设。
+6. **最大迭代熔断上限**：单次调优任务默认最多执行 **5 轮迭代**（或连续 **2 轮**核心指标提升 `< 3%` 即提前收敛停机），避免陷入收益递减死循环。
+
+---
+
+## 二、端到端自主调优闭环（Phase 0 → Phase 7）
+
+### Phase 0：前置核查与任务初始化
+
+1. 核对目标压测范围（全协议混压 / 指定模块或协议正则 / 指定目标服务 `gameserver` / `crossserver` / `loginserver`）与成功目标（例如：目标协议 P99 < 20ms、RPS 提升 ≥ 20%、GC 停顿占比 < 1%、零 Virtual Thread Pinning）。
+2. 检查 Linux `test` 环境就绪状态与本地工作区状态：
+   ```powershell
+   pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action doctor
+   pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action health -Service all
+   git status --short
+   ```
+   - 若远端 `ops/` 脚本有更新，先执行 `deploy.ps1 -Env test -Action sync-ops`。
+   - 若确认将修改源码，按 [AGENTS.md](../../../AGENTS.md) 启动主会话 SOP 任务（`Task -Operation Start`，默认 `T2`）。
+
+---
+
+### Phase 1：采集干净基线（Baseline）
+
+执行固定参数的基线压测 + 并发 JDK 25 采样，保存基线报告路径 `$baselineJson`：
+
+```powershell
+# 示例：混压 30 机器人 2 分钟，预热 20s 后对 gameserver 并发采样 45s
+pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 `
+    -Env test `
+    -Tag baseline `
+    -ProfileService gameserver `
+    -BotCount 30 `
+    -LoginConcurrency 8 `
+    -BotSendIntervalMs 500 `
+    -DurationMinutes 2 `
+    -WarmupSeconds 20 `
+    -ProfileDurationSeconds 45
+```
+
+- 若聚焦特定业务模块/协议（如公会、商店、战斗），加 `-ProtocolFilter "<正则>"`（只改隔离目录 `messages.csv`，不污染仓库）。
+- 若已明确怀疑某组 Java 类/方法，可追加 `-MethodTiming "cn.game.games.net.game.module.<pkg>.*"` 开启 JDK 25 JEP 520 精细方法计时。
+- **基线有效性核验**：读取 `<runDir>/PERF_REPORT.md` 与 `<runDir>/profile/SUMMARY.md`，确认：
+  - `client.loginFail == 0` 且 `client.responseRatePercent >= 99.5%`（若基线本身大量超时或报错，先排查功能 Bug/配置/中间件，不要盲目调优）；
+  - `execution.profileCaptured == true` 且 JFR 存在有效样本。
+
+---
+
+### Phase 2：多维热点分诊矩阵（Root-Cause Triage）
+
+读取 `<runDir>/perf-report.json` 与 `<runDir>/profile/SUMMARY.md`，按以下 5 维优先级定位**当前首要瓶颈**：
+
+| 维度 | 核心证据来源 | 典型症状 | 常见优化方向（结合本服架构） |
+|---|---|---|---|
+| **1. 虚拟线程 Pinning / 锁竞争** | `jfrViews.pinned-threads`、`virtualThreads.end.virtualWithMonitorsOrBlocked`、`jfrViews.contention-by-site` | Carrier 线程被钉住、吞吐上不去但 CPU 偏低、长尾 P99 尖刺 | 将虚拟线程阻塞路径中的 `synchronized` 替换为 `ReentrantLock`；缩小共享缓存锁粒度；避免在锁内做 RPC/DB/Redis I/O |
+| **2. CPU 计算热点** | `jfrViews.cpu-time-hot-methods`（JDK 25 JEP 509 首选）、`jfrViews.hot-methods` | 业务方法/序列化/配表遍历/反射占高比例 CPU Samples | 消除循环内重复配表扫描与反射、预建索引/缓存不可变衍生数据、避免高频 `String.format` / 正则重编译 / 全量 Protobuf 拷贝 |
+| **3. 内存分配与 GC 压力** | `jfrViews.allocation-by-class`、`jfrViews.allocation-by-site`、`gc.gcPauseRatioPercent`、`gc.gcMaxPauseMs` | `gcPauseRatioPercent > 1%` 或大停顿引起协议 P99 抖动，热点位点高频分配 `byte[]`/`Calendar`/`HashMap$EntryIterator`/Jackson 缓冲 | 避免热路径频繁 `Calendar.getInstance()`（改用 `java.time` / 毫秒时间戳）、复用/预估集合初始容量、减少临时装箱与无谓快照全量克隆 |
+| **4. 外部 I/O / 跨服 RPC / DB 慢调用** | `client.topSlowProtocols`、`jfrViews.socket-reads-by-host`、`jfrViews.method-timing`、服务端日志 | 特定协议 P99 显著高于均值而 CPU 空闲 | 合并冗余 Redis/MySQL 查询、检查缺失索引与慢 SQL、避免热路径同步阻塞等待非关键跨服调用、批量聚合广播 |
+| **5. 异常风暴与日志过载** | `jfrViews.exception-by-type`、`jfrViews.exception-by-site`、`RandomAccessFile.writeBytes0` | 高频抛出/捕获异常做流程控制，或同步日志/Protobuf `TextFormat` 打印占高 CPU | 消除常规分支抛异常（改用明确返回码/预判）、检查压测路径是否存在 `INFO` 级大报文日志序列化（遵循 `coding-style.md` 日志级别） |
+
+定位到 1 个最显著的瓶颈后，阅读对应源码（结合 [module-map.md](../../context/module-map.md) 与 [ai-coding.md](../../context/ai-coding.md)），形成**可证伪的单轮优化假设**（写明：目标文件/方法、瓶颈成因、预期改善指标、潜在正确性风险）。
+
+---
+
+### Phase 3：实施单假设精准修改
+
+1. 严格按假设实施最小范围代码改动，遵循 [coding-style.md](../../context/coding-style.md)（中文注释、异常日志至少 `warn`、`OpType`/保存链路契约不变）。
+2. 如改动触及 [project-policy.json](../../context/project-policy.json) 定义的高危触发器（`PlayerHelper` 资源变更、`CborSnappyUtil`/`DbEntity`/`PlayerSaveCoordinator` 持久化边界、`PbProtocol`/跨服 RPC），必须额外核对持久化冷重载与幂等语义；若超出 T2 范围，主动建议用户升级 T3。
+
+---
+
+### Phase 4：本地正确性门禁（部署前必过）
+
+在 PowerShell 会话中通过 `& ./ai-sop.ps1` 留证执行编译与定向回归测试：
+
+```powershell
+# 1. 编译门禁
+pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile compile-tests
+
+# 2. 目标模块定向 JUnit 回归（严禁跳过）
+& ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch perf-regression-iter<N> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-stack/scripts/run-jvm-tests.ps1','-Project','<module>','-Test','<RelevantTestClass>') -TimeoutSeconds 900
+```
+
+- 若改动涉及已有 GM 测试台或模块双轨验收套件，按 [project-tooling.md](../../context/project-tooling.md) 第 3.1 节同步运行 `-Profile gm-panel-check` / `-Profile module-acceptance-platform`。
+- **只有本地编译与相关单测全部 PASS，才允许进入 Phase 5。**
+
+---
+
+### Phase 5：部署至 Linux `test` 并验活
+
+根据改动范围选择部署模式：
+- 仅改 `game` 模块且未改 `util`/`core`/`protocol`：可用 `-Mode inc`（或确认 `target/classes` 已最新编译时用 `-Mode fast` 快速迭代）；
+- 改动了 `util`/`core`/`protocol`：必须使用 `-Mode inc`（完整重打内部依赖 JAR）或 `-Mode full`：
+
+```powershell
+pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action deploy -Service <gameserver|crossserver|loginserver> -Mode inc
+pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action health -Service all
+```
+
+- 可选：执行一次快速单账号冒烟（`run_client.ps1 -TestClass cn.game.simulation.test.ai.ClientRuntimeIdentityTest -LoginUrl http://192.168.109.128:9390 -GameId game_test -TestAccount perf_smoke_iter<N>`）确保基础登录链路完好。
+
+---
+
+### Phase 6：同口径复测与保留/回滚裁决
+
+使用与 Phase 1 **完全相同**的压测参数，附带 `-BaselineReport` 运行复测：
+
+```powershell
+pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 `
+    -Env test `
+    -Tag iter<N> `
+    -ProfileService <service> `
+    -BotCount <同基线> `
+    -LoginConcurrency <同基线> `
+    -BotSendIntervalMs <同基线> `
+    -DurationMinutes <同基线> `
+    -WarmupSeconds <同基线> `
+    -ProfileDurationSeconds <同基线> `
+    -BaselineReport "<baseline>/perf-report.json"
+```
+
+根据 `<iterN>/perf-report.json` 中的 `comparison` 与 `serverProfile` 做出严格裁决：
+
+| 裁决结果 | 判定条件 | 后续动作 |
+|---|---|---|
+| **KEEP（保留）** | 1) `responseRatePercent` 不低于基线且 `loginFail == 0`；<br>2) 目标核心指标（目标协议 P99/Avg、整体 RPS、GC 停顿占比、热点 CPU Samples 或 Pinning 次数）出现明确改善（通常 ≥ 5% 或消除 P99 尖刺/Pinning），且无其他核心指标明显恶化 | 保留本轮改动；记录迭代台账；如尚未达标且未触及 5 轮熔断上限，基于最新 `profile/SUMMARY.md` 回到 **Phase 2** 进入下一轮 |
+| **NEUTRAL（持平/噪声内）** | 核心指标波动在 ±3% 噪声区间内且目标热点未显著下降 | 评估改动复杂度：若引入额外维护成本则 **REVERT**，否则记录结论；连续 2 轮无实质收益时触发收敛停机 |
+| **REVERT（负优化/回退）** | 响应率下降、出现新增服务端异常/超时、或目标延迟/吞吐/GC 明显恶化 | 立即撤销本轮源码改动，必要时执行 `deploy.ps1 -Env test -Action rollback -Service <svc>` 恢复远端基线版本；记录失败假设避免重复尝试 |
+
+---
+
+### Phase 7：收尾交付与性能报告
+
+达到目标或触发熔断停机后：
+1. 确保最终保留代码已通过本轮最新编译与相关单测验证，且符合 `AGENTS.md` 当前档位同步要求（`RecordSync` + `Task Complete`）。
+2. 向用户交付结构化调优报告，至少包含：
+   - **实验口径**：目标环境 `test`、服务版本、负载参数与采样时长；
+   - **基线 vs 最终核心指标对比表**（RPS、加权 Avg、目标协议 P50/P90/P99、响应率、CPU%、RSS、GC 停顿次数/占比、虚拟线程 Pinning 数）；
+   - **每轮迭代台账**（假设 → 改动文件 → 量化变化 → KEEP/REVERT 结论）；
+   - **报告产物路径**（基线与终版 `PERF_REPORT.md` / `profile/SUMMARY.md`）；
+   - **残余次要瓶颈与后续建议**（下一步可优化方向）。

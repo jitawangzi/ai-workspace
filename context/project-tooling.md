@@ -89,6 +89,7 @@ mvn -B '-DskipTests' test-compile
 | `.ai-stack/`（L2） | `agent-sop-java-game.git`（独立只读挂载） | Java 游戏服通用规则、双轨验收方法论与 JVM 测试门禁；**只读治理层**，通过 `ai-sop.ps1 SyncStack` 更新 |
 | `.ai-workspace/`（L3） | `ai-workspace.git`（独立仓库） | 存放本服领域上下文、自建 Skill 与校验脚本；`vcsDeliveryPolicy.aiWorkspace = "auto-push"` |
 | `.ai-specs/`（动态规格层） | `game_specs.git`（独立仓库） | 根目录平铺、外层 `.gitignore` 隔离；仅存放本服功能设计与任务，见 [.ai-specs/README.md](../../.ai-specs/README.md)；`vcsDeliveryPolicy.aiSpecs = "auto-push"` |
+| `ops/`（Linux 运维与压测工具链） | `game-ops.git`（独立仓库） | 外层 `.gitignore` 忽略 `/ops/`；存放 Linux `bin/`、`config/`（含 JDK 25 `profile.sh`）与 Windows `deploy/deploy.ps1`、`run-loadtest.ps1`，经 `sync-ops` 同步至 Linux `/server/ops`，见 [linux-ops-and-perf.md](linux-ops-and-perf.md) |
 
 - `.ai-workspace/` 与 `.ai-specs/` 各自提供 `commit.cmd` / `pull.cmd`（前者只提交已手动暂存文件并 push，不执行 `git add .`；后者要求工作树干净且只做 fast-forward）。
 - 保留 `.artifacts/` 输入证据与任务记录；本机 Session/Grant/owner、日志与 `.runtime/` 不作为可迁移权限。
