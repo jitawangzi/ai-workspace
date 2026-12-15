@@ -39,7 +39,7 @@ pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Discover
 
 - **本目录（`.ai-workspace`）**：`https://github.com/jitawangzi/ai-workspace.git`（分支 `main`），专供本服务端项目。
 - **通用引擎（`.ai-sop`）**：`https://github.com/jitawangzi/agent-sop.git`，由宿主子模块与 `tools/ai-sop/ai-sop.lock.json` 共同固定版本，不在宿主直接修改。
-- **技术栈层（`.ai-stack`）**：`https://github.com/jitawangzi/agent-sop-java-game.git`（分支 `main`），跨 Java 游戏服复用的通用规则、双轨验收方法论与 JVM 测试门禁（只读挂载，通过 `ai-sop.ps1 SyncStack` 更新）。
+- **技术栈层（`.ai-stack`）**：`https://github.com/jitawangzi/agent-sop-java-game.git`（分支 `main`），跨 Java 游戏服复用的通用规则、双轨验收方法论与 JVM 测试门禁（只读挂载；升级版本用 `ai-sop.ps1 SyncStack -StackRef main`，无参 `SyncStack` 在 detached HEAD 下仅刷新当前锁定提交投影）。
 - **规格仓（`.ai-specs`）**：`https://github.com/jitawangzi/game_specs.git`（分支 `main`），根目录平铺、外层 `.gitignore` 已隔离，须独立同步任务与 `.artifacts/`；仅存放本服功能/平台资料，详见 [.ai-specs/README.md](../.ai-specs/README.md)。
 - **宿主与协议仓**：宿主 `server.git` 与 `protocol/` 独立仓库不随本目录推送。
 

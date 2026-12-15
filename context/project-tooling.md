@@ -86,7 +86,7 @@ mvn -B '-DskipTests' test-compile
 | `server/`（含 `doc/`、根 `README.md`） | `server.git`（宿主主仓） | `.gitignore` 已忽略 `.ai-stack/`、`.ai-workspace/`、`.ai-specs/`、`protocol/` 与投影目录（`AGENTS.md`/`CLAUDE.md`/`ANTIGRAVITY.md`/`GEMINI.md`/`ai-sop.ps1` 由宿主跟踪，禁止手改）；当前 `vcsDeliveryPolicy.hostCode = "auto-push"`，AI 验证通过 `Task Complete` 后默认自动 `git commit` & `git push` 至 `server.git`（严禁 `svn commit`） |
 | `protocol/` | `protocol.git`（独立仓库） | 改协议或配置生成类前先 `git -C protocol status`，须独立提交 |
 | `.ai-sop/`（L1） | `agent-sop.git`（Git Submodule） | 版本由 `tools/ai-sop/ai-sop.lock.json` 锁定；**只读治理层，严禁在宿主修改** |
-| `.ai-stack/`（L2） | `agent-sop-java-game.git`（独立只读挂载） | Java 游戏服通用规则、双轨验收方法论与 JVM 测试门禁；**只读治理层**，通过 `ai-sop.ps1 SyncStack` 更新 |
+| `.ai-stack/`（L2） | `agent-sop-java-game.git`（独立只读挂载） | Java 游戏服通用规则、双轨验收方法论与 JVM 测试门禁；**只读治理层**，升级版本用 `ai-sop.ps1 SyncStack -StackRef main`（无参在 detached HEAD 下仅刷新当前提交投影） |
 | `.ai-workspace/`（L3） | `ai-workspace.git`（独立仓库） | 存放本服领域上下文、自建 Skill 与校验脚本；`vcsDeliveryPolicy.aiWorkspace = "auto-push"` |
 | `.ai-specs/`（动态规格层） | `game_specs.git`（独立仓库） | 根目录平铺、外层 `.gitignore` 隔离；仅存放本服功能设计与任务，见 [.ai-specs/README.md](../../.ai-specs/README.md)；`vcsDeliveryPolicy.aiSpecs = "auto-push"` |
 | `ops/`（Linux 运维与压测工具链） | `game-ops.git`（独立仓库） | 外层 `.gitignore` 忽略 `/ops/`；存放 Linux `bin/`、`config/`（含 JDK 25 `profile.sh`）与 Windows `deploy/deploy.ps1`、`run-loadtest.ps1`，经 `sync-ops` 同步至 Linux `/server/ops`，见 [linux-ops-and-perf.md](linux-ops-and-perf.md) |
@@ -102,7 +102,7 @@ mvn -B '-DskipTests' test-compile
 pwsh -NoProfile -File ./ai-sop.ps1 Verify     # 检查安装版本、manifest 与投影一致性
 pwsh -NoProfile -File ./ai-sop.ps1 Doctor     # 检查本机依赖、分层策略、JDK/Maven 栈环境与门禁映射
 pwsh -NoProfile -File ./ai-sop.ps1 Check      # 执行 L1 通用工作区基线检查（AST/Schema/链接/锚点）
-pwsh -NoProfile -File ./ai-sop.ps1 SyncStack  # 同步 .ai-stack 技术栈并刷新三层投影
+pwsh -NoProfile -File ./ai-sop.ps1 SyncStack -StackRef main  # 升级 .ai-stack 技术栈到目标分支/标签并刷新锁与三层投影（无参在 detached HEAD 下仅刷新当前提交投影）
 ```
 
 - Hook 配置文件存在不代表客户端已启用，接入详见 `.ai-sop/docs/HARNESS_ADAPTERS.md`。

@@ -19,7 +19,7 @@ param(
 
     [uri]$ApolloUri = 'http://127.0.0.1:9888',
 
-    [string]$ApolloCluster = 'SYQ',
+    [string]$ApolloCluster = $(if (-not [string]::IsNullOrWhiteSpace($env:APOLLO_CLUSTER)) { $env:APOLLO_CLUSTER } else { 'SYQ' }),
 
     [string]$GmToken = '',
 
