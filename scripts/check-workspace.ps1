@@ -72,7 +72,7 @@ if ($Mode -eq 'Syntax') {
     Assert-Contract (Test-Path -LiteralPath $specsRoot -PathType Container) 'Missing flat root .ai-specs directory'
     Assert-Contract (Test-Path -LiteralPath $stackRoot -PathType Container) 'Missing flat root .ai-stack directory'
     Assert-Contract (Test-Path -LiteralPath (Join-Path $aiRoot 'templates/gm-panel-starter.html.txt') -PathType Leaf) 'Missing GM panel starter template: templates/gm-panel-starter.html.txt'
-    foreach ($relative in @('project-summary.md', 'coding-style.md', 'defect-checkpoints.md', 'logic-audit-game-server.md', 'ai-coding.md', 'client-test.md', 'config-rules.md', 'proto-rules.md', 'business-patterns/condition-system.md', 'project-policy.json')) {
+    foreach ($relative in @('project-summary.md', 'coding-style.md', 'business-logic-pattern.md', 'project-tooling.md', 'defect-checkpoints.md', 'logic-audit-game-server.md', 'ai-coding.md', 'client-test.md', 'config-rules.md', 'proto-rules.md', 'business-patterns/condition-system.md', 'project-policy.json')) {
         Assert-Contract (Test-Path -LiteralPath (Join-Path $aiRoot "context/$relative") -PathType Leaf) "Host context asset missing: $relative"
     }
 
@@ -241,7 +241,7 @@ if ($Mode -eq 'Syntax') {
             Assert-Contract (-not [string]::IsNullOrEmpty($anchor)) "Empty context anchor in $($docRel)"
             $anchorFullPath = [IO.Path]::GetFullPath((Join-Path $hostRoot $anchor))
             Assert-Contract ($anchorFullPath.StartsWith($hostRootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) "Context anchor escapes host root in $($docRel): $anchor"
-            Assert-Contract (Test-Path -LiteralPath $anchorFullPath -PathType Leaf) "Broken context anchor in $($docRel): $anchor"
+            Assert-Contract (Test-Path -LiteralPath $anchorFullPath) "Broken context anchor in $($docRel): $anchor"
             if ([string]::IsNullOrEmpty($reviewedAt)) { continue }
             $normalizedRel = [IO.Path]::GetRelativePath($hostRoot, $anchorFullPath).Replace('\', '/')
             if (-not $anchorDateCache.ContainsKey($normalizedRel)) {
