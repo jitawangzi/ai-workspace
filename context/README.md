@@ -54,6 +54,7 @@
 |---|---|
 | **Windows 本地环境搭建、CrossServer 启停与 GM Web 控制台（`18080`）** | [doc/deployment_guide.md](../../doc/deployment_guide.md) |
 | **GM 在线修数、隔离补丁与 JVM 热更新（`hotupdate-agent`）边界与指南** | [doc/gm-hot-repair-and-hotupdate.md](../../doc/gm-hot-repair-and-hotupdate.md) |
+| **Java 游戏服压力测试分级、云 DB/Redis 客户端观测与性能优化宏观方法论** | [doc/server-loadtest-and-perf-methodology.md](../../doc/server-loadtest-and-perf-methodology.md) |
 | **充值跨进程崩溃恢复验收标准与 S2～S4 专项加固技术档案** | [doc/payment-process-recovery.md](../../doc/payment-process-recovery.md)、[doc/payment-save-hardening-notes.md](../../doc/payment-save-hardening-notes.md) |
 | **深度系统架构全景 / 完整研发流程汇读本（人类审阅版；日常规范冲突时以本目录与源码为准）** | [doc/01_系统架构设计全景文档.md](../../doc/01_系统架构设计全景文档.md)、[doc/02_开发流程与研发规范手册.md](../../doc/02_开发流程与研发规范手册.md) |
 

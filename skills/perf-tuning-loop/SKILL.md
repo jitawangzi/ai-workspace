@@ -41,12 +41,23 @@ description: 面向本 Java 游戏服务端的自主「压测 → 热点剖析�
 
 ---
 
-### Phase 1：采集干净基线（Baseline）
+### Phase 1：阶梯探顶与采集干净基线（Step-Load & Baseline）
 
-执行固定参数的基线压测 + 并发 JDK 25 采样，保存基线报告路径 `$baselineJson`：
+1. **未知容量上限时先做阶梯探顶**（默认由独立 Linux 压测机 `192.168.109.129` 远端发压，避免低负载采样全是空闲轮询）：
+   ```powershell
+   pwsh -NoProfile -File ./ops/deploy/run-stepload.ps1 `
+       -Env test `
+       -Tag knee_probe `
+       -BotSteps @(20, 50, 100) `
+       -DurationMinutes 1 `
+       -WarmupSeconds 12 `
+       -ProfileDurationSeconds 20
+   ```
+   读取 `STEPLOAD_REPORT.md` 中的 `Recommended Baseline BotCount`，选择拐点附近的稳态负载作为调优基线。
+2. **锁定基线压测 + 并发 JDK 25 采样 + 服务端 I/O 遥测窗口**，保存基线报告路径 `$baselineJson`：
 
 ```powershell
-# 示例：混压 30 机器人 2 分钟，预热 20s 后对 gameserver 并发采样 45s
+# 示例：由 129 远端混压 30 机器人 2 分钟，预热 20s 后自动重置 /gm-console/api/ops/perf 窗口并对 128 gameserver 并发采样 45s
 pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 `
     -Env test `
     -Tag baseline `
@@ -76,7 +87,7 @@ pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 `
 | **1. 虚拟线程 Pinning / 锁竞争** | `jfrViews.pinned-threads`、`virtualThreads.end.virtualWithMonitorsOrBlocked`、`jfrViews.contention-by-site` | Carrier 线程被钉住、吞吐上不去但 CPU 偏低、长尾 P99 尖刺 | 将虚拟线程阻塞路径中的 `synchronized` 替换为 `ReentrantLock`；缩小共享缓存锁粒度；避免在锁内做 RPC/DB/Redis I/O |
 | **2. CPU 计算热点** | `jfrViews.cpu-time-hot-methods`（JDK 25 JEP 509 首选）、`jfrViews.hot-methods` | 业务方法/序列化/配表遍历/反射占高比例 CPU Samples | 消除循环内重复配表扫描与反射、预建索引/缓存不可变衍生数据、避免高频 `String.format` / 正则重编译 / 全量 Protobuf 拷贝 |
 | **3. 内存分配与 GC 压力** | `jfrViews.allocation-by-class`、`jfrViews.allocation-by-site`、`gc.gcPauseRatioPercent`、`gc.gcMaxPauseMs` | `gcPauseRatioPercent > 1%` 或大停顿引起协议 P99 抖动，热点位点高频分配 `byte[]`/`Calendar`/`HashMap$EntryIterator`/Jackson 缓冲 | 避免热路径频繁 `Calendar.getInstance()`（改用 `java.time` / 毫秒时间戳）、复用/预估集合初始容量、减少临时装箱与无谓快照全量克隆 |
-| **4. 外部 I/O / 跨服 RPC / DB 慢调用** | `client.topSlowProtocols`、`jfrViews.socket-reads-by-host`、`jfrViews.method-timing`、服务端日志 | 特定协议 P99 显著高于均值而 CPU 空闲 | 合并冗余 Redis/MySQL 查询、检查缺失索引与慢 SQL、避免热路径同步阻塞等待非关键跨服调用、批量聚合广播 |
+| **4. 云 DB / 云 Redis / 跨服 RPC 放大与慢调用** | `serverTelemetry.amplification`（`sqlPerRequest`/`redisPerRequest`/`rpcPerRequest`）、`serverTelemetry.ioStats`（Top SQL Mapper / Top Redis Key 前缀）、`serverTelemetry.hikariPool`、`serverTelemetry.mailboxes`、`client.topSlowProtocols` | 单请求触发数十次 Redis/SQL（N+1）、HikariCP `threadsAwaitingConnection > 0`、热点实体 `ActorMailbox` 队列积压、或特定协议 P99 远高于均值 | 合并循环内 N+1 Redis/MySQL 查询（改用 `RBatch`/批量 SQL/内存缓存）、检查缺失索引、拆分公共热点邮箱锁粒度、避免热路径同步阻塞非关键跨服调用 |
 | **5. 异常风暴与日志过载** | `jfrViews.exception-by-type`、`jfrViews.exception-by-site`、`RandomAccessFile.writeBytes0` | 高频抛出/捕获异常做流程控制，或同步日志/Protobuf `TextFormat` 打印占高 CPU | 消除常规分支抛异常（改用明确返回码/预判）、检查压测路径是否存在 `INFO` 级大报文日志序列化（遵循 `coding-style.md` 日志级别） |
 
 定位到 1 个最显著的瓶颈后，阅读对应源码（结合 [module-map.md](../../context/module-map.md) 与 [ai-coding.md](../../context/ai-coding.md)），形成**可证伪的单轮优化假设**（写明：目标文件/方法、瓶颈成因、预期改善指标、潜在正确性风险）。

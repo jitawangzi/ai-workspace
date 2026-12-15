@@ -10,11 +10,11 @@
 
 ---
 
-## 1. Linux `test` 环境拓扑与目录规范
+## 1. Linux 双机拓扑与目录规范
 
-- **宿主机**：`server@test`（`192.168.109.128`，OpenSSH 免密登录，Ubuntu 24.04，4 vCPU / 8 GiB RAM）
-- **运行时 JDK**：`/server/jdk25`（OpenJDK 25 LTS，原生内置 `jcmd`、`jfr`、JEP 509 CPU-Time 采样、JEP 520 方法计时与虚拟线程 JSON Dump）
-- **统一目录规范（`/server`）**：
+- **被测游戏服宿主机（`test`）**：`server@test`（`192.168.109.128`，OpenSSH 免密登录，Ubuntu 24.04，4 vCPU / 8 GiB RAM，`/server/jdk25` OpenJDK 25 LTS）
+- **独立压测发压机（`loadgen`）**：`server@loadgen`（`192.168.109.129`，OpenSSH 免密别名 `loadgen` / `stress`，Ubuntu 24.04，2 vCPU / 2.5 GiB RAM，`/server/jdk25` OpenJDK 25 LTS，`ulimit -n 65535`，工作目录 `/server/stress`）
+- **统一目录规范（`128` `/server`）**：
   - `/server/ops/`：由 Windows `ops/` 同步而来（自动 CRLF → LF + `chmod +x`），软链 `/server/bin -> /server/ops/bin`、`/server/config -> /server/ops/config`
   - `/server/game/{gameserver,crossserver,loginserver,agent}`：三类游戏服与热更新 Agent
   - `/server/log/profiles/<service>/<ts>_<tag>/`：`profile.sh` 采样产物目录（含 `recording.jfr`、`vthreads-end.json`、`views/*.txt`、`summary.json`、`SUMMARY.md`）
@@ -88,21 +88,26 @@ pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action heap-histo -Serv
 
 ---
 
-## 4. 标准化压测 + 并发采样编排（`ops/deploy/run-loadtest.ps1`）
+## 4. 标准化远端压测、阶梯探顶与云 DB/Redis 客户端遥测（`run-loadtest.ps1` / `run-stepload.ps1`）
 
-`run-loadtest.ps1` 复用宿主 `simulationclient`（`ServerTestContext` + `GlobalMessageStatistics`），通过隔离运行目录动态生成 `env.properties` 与（可选过滤后的）`messages.csv`，**不修改 Git 跟踪的配置文件**，并在预热结束后自动并发触发 Linux 端 `profile.sh capture`，最终合并产出：
-- `.ai-workspace/.runtime/perf/<ts>_<tag>/perf-report.json`（完整机器可读数据：吞吐 RPS、各协议 P50/P75/P90/P99、登录成败、服务端 CPU/RSS/GC/JFR/虚拟线程摘要、与基线的数值差值）
-- `.ai-workspace/.runtime/perf/<ts>_<tag>/PERF_REPORT.md`（人/AI 直读对比报告）
+`run-loadtest.ps1` 在 `test` 环境下**默认自动选用 `-RunnerMode remote`**，通过 SHA256 指纹把第三方依赖 JAR（去重后仅上传一次）与最新模块 `classes` 增量同步到 `192.168.109.129:/server/stress/runtime`，在独立压测机上运行 `ServerTestContext`（彻底消除本机资源争抢与日志 I/O 干扰），并在预热结束后自动执行两路服务端观测：
+1. 调用 `POST http://192.168.109.128:18080/gm-console/api/ops/perf/reset` 重置并开启进程内无锁遥测窗口（`PerfTelemetry` + `TimingMetrics` + `PerfSqlInterceptor`），压测结束自动拉取 `GET /gm-console/api/ops/perf`（含 **单协议 `sqlPerRequest` / `redisPerRequest` / `rpcPerRequest` I/O 放大系数、Top SQL Mapper、Top Redis Key 前缀、HikariCP 连接池排队、ActorMailbox 队列积压**，专为云 RDS / 云 Redis 无宿主机权限场景设计）；
+2. 并发触发 `128` 端 `profile.sh capture`（同时捕获内置自定义 JFR 事件 `cn.game.perf.SqlOp` / `RedisOp` / `RpcOp`），最终合并产出：
+- `.ai-workspace/.runtime/perf/<ts>_<tag>/perf-report.json`
+- `.ai-workspace/.runtime/perf/<ts>_<tag>/PERF_REPORT.md`
 
 ```powershell
-# 1. 基线压测（20 机器人混压 1 分钟，预热 15s 后并发采样 gameserver 25s）
-pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 -Env test -Tag baseline -BotCount 20 -DurationMinutes 1 -WarmupSeconds 15 -ProfileDurationSeconds 25
+# 1. 阶梯探顶找容量拐点（129 远端发压，首轮编译并同步一次，后续阶梯 0 字节重复上传）
+pwsh -NoProfile -File ./ops/deploy/run-stepload.ps1 -Env test -Tag mix_knee -BotSteps @(20, 50, 100) -DurationMinutes 1 -WarmupSeconds 12 -ProfileDurationSeconds 20
 
-# 2. 单协议/模块定向压测（使用 -ProtocolFilter 筛选 messages.csv 正则，如 Guild / Shop / Battle）
+# 2. 固定基线压测（默认 -RunnerMode auto -> remote 192.168.109.129；如需回退本机可传 -RunnerMode local）
+pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 -Env test -Tag baseline -BotCount 30 -DurationMinutes 1 -WarmupSeconds 15 -ProfileDurationSeconds 25
+
+# 3. 单协议/模块定向压测（使用 -ProtocolFilter 筛选 messages.csv 正则，不改源码仓库）
 pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 -Env test -Tag guild_only -BotCount 30 -ProtocolFilter "Guild|PlayerHeartbeat" -DurationMinutes 1
 
-# 3. 优化并重部署后，携带 -BaselineReport 自动计算前后量化增量
-pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 -Env test -Tag iter1 -BotCount 20 -DurationMinutes 1 -WarmupSeconds 15 -ProfileDurationSeconds 25 -BaselineReport ".ai-workspace/.runtime/perf/<baseline>/perf-report.json"
+# 4. 优化并重部署后，携带 -BaselineReport 自动计算前后量化增量
+pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 -Env test -Tag iter1 -BotCount 30 -DurationMinutes 1 -WarmupSeconds 15 -ProfileDurationSeconds 25 -BaselineReport ".ai-workspace/.runtime/perf/<baseline>/perf-report.json"
 ```
 
 ---
