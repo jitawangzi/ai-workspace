@@ -71,6 +71,7 @@ if ($Mode -eq 'Syntax') {
     }
     Assert-Contract (Test-Path -LiteralPath $specsRoot -PathType Container) 'Missing flat root .ai-specs directory'
     Assert-Contract (Test-Path -LiteralPath $stackRoot -PathType Container) 'Missing flat root .ai-stack directory'
+    Assert-Contract (Test-Path -LiteralPath (Join-Path $hostRoot 'protocol') -PathType Container) 'Missing independent protocol/ repository directory (clone protocol.git into host root per .ai-workspace/README.md before running Check)'
     Assert-Contract (Test-Path -LiteralPath (Join-Path $aiRoot 'templates/gm-panel-starter.html.txt') -PathType Leaf) 'Missing GM panel starter template: templates/gm-panel-starter.html.txt'
     foreach ($relative in @('project-summary.md', 'coding-style.md', 'business-logic-pattern.md', 'project-tooling.md', 'defect-checkpoints.md', 'logic-audit-game-server.md', 'ai-coding.md', 'client-test.md', 'config-rules.md', 'proto-rules.md', 'business-patterns/condition-system.md', 'project-policy.json')) {
         Assert-Contract (Test-Path -LiteralPath (Join-Path $aiRoot "context/$relative") -PathType Leaf) "Host context asset missing: $relative"
