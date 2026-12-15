@@ -304,7 +304,13 @@ if ($Mode -eq 'Syntax') {
             # Multi-backtick-aware inline code span stripping (avoids swallowing content between two ``...`` spans)
             $rawContract = [regex]::Replace($rawContract, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
             $relContract = [IO.Path]::GetRelativePath($hostRoot, $contractFile.FullName).Replace('\', '/')
-            foreach ($atMatch in [regex]::Matches($rawContract, '<!--\s*acceptance-target:\s*(.*?)\s*-->')) {
+            $anyTargetMatches = [regex]::Matches($rawContract, '(?s)<!--\s*acceptance-target:(.*?)-->')
+            Assert-Contract ($anyTargetMatches.Count -le 1) "Duplicate acceptance-target blocks ($($anyTargetMatches.Count)) in $relContract (at most 1 allowed)"
+            foreach ($anyMatch in $anyTargetMatches) {
+                $rawInner = $anyMatch.Groups[1].Value.Trim()
+                Assert-Contract (-not ($rawInner -match '[\r\n]') -and $rawInner.StartsWith('{') -and $rawInner.EndsWith('}')) "acceptance-target block must be a single-line JSON object matching run-live-module-acceptance.ps1 in $relContract"
+            }
+            foreach ($atMatch in [regex]::Matches($rawContract, '<!--\s*acceptance-target:\s*(\{[^\r\n]*\})\s*-->')) {
                 $payload = $atMatch.Groups[1].Value.Trim()
                 $parsed = $null
                 try {
