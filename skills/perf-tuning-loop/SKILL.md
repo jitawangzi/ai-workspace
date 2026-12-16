@@ -1,189 +1,265 @@
 ---
 name: perf-tuning-loop
-description: 面向本 Java 游戏服务端的自主「压测 → 热点剖析（JDK 25 JFR / 虚拟线程 / GC）→ 纯Bug/设计取舍分流确认 → 单问题精准优化 → 正确性回归 → Linux test 重部署 → 双端数据实证 → 保留(滚动基线)/回滚」闭环调优 Skill。严禁指向生产环境，内置设计取舍开发者确认门禁、严格一次只改一个问题与测试数据实证红线。
+description: 面向本 Java 游戏服务端的自主「场景与测量工具选型 → 噪声标定基线 → 热点剖析（JDK 25 JFR / 虚拟线程 / GC / I/O 放大）→ 纯Bug/设计取舍分流确认 → 可证伪假设 → 单问题精准优化 → 正确性回归 → Linux test 重部署 → 两阶段同口径复测 → 规则化裁决保留(滚动基线)/补丁回退」闭环调优 Skill。允许 AI 按需编写定向压测/组件基准用例，内置测量有效性契约、设计取舍开发者确认门禁、严格一次只改一个问题与禁止触碰生产红线。
 ---
 
 # Perf Tuning Loop Skill（自主压测与性能热点调优闭环）
 
 > **真源与架构边界声明**：
-> - 本 Skill 唯一真源位于 `.ai-workspace/skills/perf-tuning-loop/SKILL.md`（随 `.ai-workspace.git` 版本控制，经安装器投影至 `.agents/skills/` 与 `.claude/skills/`）；不修改 `.ai-sop/` 与 `.ai-stack/` 只读治理层。
-> - 运行时运维脚本与压测编排器位于独立仓库 `ops/`（`game-ops.git`），详见 [linux-ops-and-perf.md](../../context/linux-ops-and-perf.md)。
-> - **SOP 档位纪律**：常规热点局部优化默认遵循宿主根 [AGENTS.md](../../../AGENTS.md) **T2**（必须先 `Task Start` 后再修改任何业务源码，遵守五大高危触发器，涉及持久化/跨服/核心公共分发路由重构时主动建议升级 T3）；收尾必须真实执行编译、相关单测与 `RecordSync` / `Task Complete`。
+> - 本 Skill 唯一真源位于 `.ai-workspace/skills/perf-tuning-loop/SKILL.md`（随 `.ai-workspace.git` 版本控制，经安装器投影至 `.agents/skills/` 与 `.claude/skills/`）；**调优纪律只在本文件维护**，[linux-ops-and-perf.md](../../context/linux-ops-and-perf.md)（命令与环境）和 [doc/server-loadtest-and-perf-methodology.md](../../../doc/server-loadtest-and-perf-methodology.md)（方法论与 L1~L4 场景定义）只做引用，不复写规则。
+> - 运行时运维脚本与压测编排器位于独立仓库 `ops/`（`game-ops.git`）；压测客户端位于 `simulationclient/`。
+> - **运行时基准**：Linux `test`（`128`）与压测机（`129`）统一运行 **OpenJDK 25**；本 Skill 的分诊方向按 JDK 25 语义编写（宿主编译目标仍可能为 21，以 `pom.xml` 为准，不影响运行时分诊）。
+> - **SOP 档位纪律**：只读的压测体检、采样与诊断**不提前开 SOP 任务**；**确定要修改源码 / 配置 / 测试或压测用例前**按宿主根 [AGENTS.md](../../../AGENTS.md) `Task Start`（默认 **T2**，整个调优循环共用同一个 `taskId`）。若 Guard 拦截了采样命令本身（如编译写入），按拦截提示先 `Start` 再继续。触及五大高危触发器且明显超纲时主动建议升档，不擅自升档。
+> - **版本控制**：`vcsDeliveryPolicy.hostCode = auto-push`，但**循环中途禁止 commit/push**；仅在 Phase 7 `Task Complete` 时随策略提交最终保留（`KEEP`）的改动。
 
 ---
 
 ## 一、铁律与安全护栏（Hard Guardrails）
 
-在启动或执行任意迭代前，必须无条件遵守以下 7 条红线：
-
-1. **严禁触碰生产环境**：只允许针对 `-Env test`（或独立非生产压测环境）执行压测、采样与自动重部署；任何指向 `prod` / `PRODUCTION` 的压测或采样请求必须立即拒绝。
-2. **绝不以牺牲正确性换取跑分**：禁止为了提升 RPS/降低延迟而删除参数校验、跳过事务/持久化保存、去掉必要的幂等与锁保护、吞掉异常或改为有数据竞态的不安全写法；必须遵守 [coding-style.md](../../context/coding-style.md) 与 [defect-checkpoints.md](../../context/defect-checkpoints.md)。
-3. **改动前强制区分「纯 Bug」与「设计取舍」（Bug vs. Design Trade-off Gate）**：
-   - **A 类（纯实现缺陷 / 零取舍无损优化）**：明确属于代码疏漏或纯内部等价提效，不改变任何外部协议语义、数据一致性窗口、并发串行契约、弱网容错能力或研发排障习惯（如漏传分页参数、无状态 Spring Mapper Bean 引用缓存、同语义无锁 `java.time` 替换 `Calendar`、误配 `additivity="true"` 导致同一日志重复落盘多份）。此类说明根因后可直接进入单问题修改闭环。
-   - **B 类（设计取舍 / 架构与运维契约变更）**：涉及**可观测性 vs 性能**（如调高 `Net` 收发包日志级别影响测试服联调抓包）、**一致性 vs 性能**（如为排行榜/公会列表增加本地短 TTL 缓存）、**弱网重放容错 vs 内存**（如调整 `GameClient.recentMessages` 缓存策略）、**并发串行边界变更**（如调整 `playerId == 0` 登录邮箱路由或拆锁）、**持久化窗口/连接池并发模型变更**（如改存档频率、脏标记策略或 `DAO` 并发模型）。**此类严禁 AI 擅自动刀，必须在修改前向开发者清晰列出「原设计意图 → 拟改方案与备选 → 预期收益 vs 潜在代价」，获得开发者明确确认后才允许实施。**
-4. **严格一次只改一个问题 + 滚动基线（Strictly One Problem Per Loop & Rolling Baseline）**：每轮编译、部署与压测**只允许修改唯一 1 个问题**——即便同时定位到多个明确的 P0/P1 瓶颈，也严禁打包在同一轮修改（混改会破坏控制变量，无法证明究竟哪项改动真正生效，甚至掩盖其中某项负优化）。当前问题经复测证实有效并保留（`KEEP`）后，**必须将该轮产出的 `perf-report.json` 设为下一轮的新基线（Rolling Baseline）**，再处理下一个问题。
-5. **先本地正确性门禁，再远程部署**：每次修改 Java 代码后，必须先通过 `mvn compile` 与受影响模块定向 JUnit 回归（必要时附 `gm-panel-check` / `module-acceptance-platform`），**严禁把未通过单测的代码直接部署到 Linux 压测**。
-6. **必须用双端测试数据证明优化实际有效，无实证或负优化立即回滚（Data-Proven Efficacy Only）**：基线与复测必须保持完全一致的负载参数（`BotCount`、`LoginConcurrency`、`BotSendIntervalMs`、`DurationMinutes`、`WarmupSeconds`、`ProfileDurationSeconds`、`ProtocolFilter`）。判断有效必须同时具备**客户端体感指标（目标协议 RT / 整体 RPS / 响应率）**与**服务端对应病灶指标（目标 JFR 热点帧、`MAILBOX_QUEUE`、`sqlPerRequest`/`redisPerRequest`、锁等待或 GC 停顿）**的双端实测改善证据；若测试数据处于噪声区间无法证实有效，或出现退化，立即回滚本轮修改（`REVERT`），绝不保留“理论上更快但数据未证实”的代码。
-7. **最大迭代熔断上限**：单次调优任务默认最多执行 **5 轮单问题迭代**（或连续 **2 轮**核心指标提升 `< 3%` 即提前收敛停机），避免陷入收益递减死循环。
+1. **严禁触碰生产环境**：只允许 `-Env test`（或独立非生产压测环境）执行压测、采样与自动重部署；指向 `prod` / `PRODUCTION` 的请求立即拒绝。
+2. **绝不以牺牲正确性换取跑分**：禁止删除参数校验、跳过事务/持久化、去掉必要的幂等与锁保护、吞异常或引入数据竞态；遵守 [coding-style.md](../../context/coding-style.md) 与 [defect-checkpoints.md](../../context/defect-checkpoints.md)。
+3. **改动前强制区分「纯 Bug」与「设计取舍」**（判定标准与交互方式见 Phase 2.5）：B 类严禁 AI 擅自动刀；边界模糊一律按 B 类处理。
+4. **严格一次只改一个问题 + 滚动基线**：每轮编译、部署、复测只允许包含 1 个问题的改动；`KEEP` 后该轮复测报告即成为下一轮基线。**测量工具（压测程序 / 基准用例）的改动与被测服务端改动不得出现在同一轮**。
+5. **先本地正确性门禁，再远程部署**：未通过编译与相关单测的代码禁止部署压测。
+6. **测量有效性先于结论**：任何一次测量只要违反第二章「测量契约」，结论一律为 `INVALID`，不得据此 `KEEP`，也不得据此认定“负优化”。
+7. **裁决规则化，禁止肉眼拍板**：`KEEP / NEUTRAL / REVERT / INVALID` 必须按 Phase 6 的量化规则输出并落盘 `verdict.json`；无实证或负优化立即回退，绝不保留“理论上更快但数据未证实”的代码。
+8. **熔断上限**：默认最多 **5 个有效迭代**（`INVALID` 重跑不计数）；连续 **2 个**有效迭代未 `KEEP` 即收敛停机；总时长预算默认 **3 小时**；达成 Phase 0 成功目标立即停机。
 
 ---
 
-## 二、端到端自主调优闭环（Phase 0 → Phase 7）
+## 二、测量契约与测量工具选型
 
-### Phase 0：前置核查与任务初始化
+### 2.1 测量契约（任何测量工具产出的数据都必须满足）
 
-1. 核对目标压测范围（全协议混压 / 指定模块或协议正则 / 指定目标服务 `gameserver` / `crossserver` / `loginserver`）与成功目标（例如：目标协议 P99 < 20ms、RPS 提升 ≥ 20%、GC 停顿占比 < 1%、零 Virtual Thread Pinning）。
-2. 检查 Linux `test` 环境就绪状态与本地工作区状态：
+| 契约项 | 要求 | 不满足时 |
+|---|---|---|
+| **同口径指纹** | 基线与复测的全部负载/采样参数一致（见 2.4 清单），并记录代码指纹 `gitHead + sha256(git diff HEAD)` | `INVALID` |
+| **稳态窗口对齐** | 客户端与服务端指标覆盖同一稳态窗口（预热期样本必须排除或已知并按 2.3 规避） | 客户端指标降级为辅助证据 |
+| **发压能力核验** | 记录理论发包率 `expectedSendRps` 与实际发包率 `actualSendRps`；`actual < 95% × expected` 或压测机 CPU 饱和 → `LOADGEN_SATURATED` | `INVALID` |
+| **样本量下限** | 用 P99 下结论的目标协议在窗口内样本数 ≥ 1000；不足时改用 P90（≥ 200 样本），再不足则延长时长 | 该分位不得作为裁决依据 |
+| **观测开销一致** | `ProfileSettings`、`MethodTiming`（JEP 520 插桩有开销）、日志级别等两边一致；重型诊断采样与裁决测量可拆成两次跑 | `INVALID` |
+| **JVM 状态对等** | 每次测量均为「目标服务刚重启 + 相同预热（≥ 45~60s）」后的稳态 | `INVALID` |
+| **噪声已标定** | 当前环境与工具组合已完成 Phase 1 A/A 标定，得到各主指标变异系数 σ | 不得进入 Phase 6 裁决 |
+| **机器可读产物** | 输出 JSON（M1 为 `perf-report.json`；M2/M3 自建用例须输出等价字段的 `metrics.json`） | 不得作为裁决依据 |
+
+**主裁决指标（效率优先）**：在发包速率受控的模型下，RPS 由发压端决定而非服务端容量，**不得把 RPS 当作主指标**（容量探顶场景除外）。主指标按优先级取：
+1. **单请求成本**：`cpuMsPerRequest`（服务端进程 CPU 时间 ÷ 窗口请求数）、`allocBytesPerRequest`、`sqlPerRequest` / `redisPerRequest` / `rpcPerRequest`；
+2. **目标协议延迟**：P50 / P90（样本足够时 P99）；
+3. **资源水位**：GC 停顿占比与最大停顿、锁竞争、`MAILBOX_QUEUE` 积压、RSS。
+
+### 2.2 测量工具选型（Phase 0 必选，按问题选工具而非反过来）
+
+现有压测程序（`run-loadtest.ps1` / `ServerTestContext`）是**协议级随机混压**工具，适合端到端体检，但不一定适合定向验证某个热点。AI 应按问题性质选择或**自行编写针对性用例**：
+
+| 工具 | 形态 | 适用 | 产物与位置 |
+|---|---|---|---|
+| **M1 协议级远端压测** | 现有 `run-loadtest.ps1` / `run-stepload.ps1`，`129` 远端发压 | 全协议混压体检、`-ProtocolFilter` 单模块基准（L1）、长时浸泡（L4） | `perf-report.json` / `PERF_REPORT.md` |
+| **M2 定向场景压测** | AI 编写的模拟客户端场景（复用 [client-test.md](../../context/client-test.md) 白盒 SDK / `ServerTest` 体系），在 `129` 运行 | 登录风暴（L2）、同公会/同排行榜等共享实体争用（L3）、特定业务链路时序 | 场景类放 `simulationclient` 对应测试包；输出 `metrics.json` |
+| **M3 进程内组件基准** | AI 编写的 JUnit 基准（预热迭代 + 多轮测量 + `System.nanoTime` + `com.sun.management.ThreadMXBean#getCurrentThreadAllocatedBytes`），不引入 JMH | 纯 CPU / 分配热点（配表遍历、序列化、日期计算、集合拷贝）的预筛与病灶证据 | 放受影响模块 `src/test`，类名用 `*PerfBenchmark`（不匹配默认 surefire 规则，按需定向运行）；输出 `metrics.json` |
+
+**编写或修改测量用例的规则**：
+- 测量用例属于**测试资产**：修改前须已 `Task Start`；可复用的用例保留在仓库并在报告中登记路径，一次性用例放 `.ai-workspace/.runtime/perf/loops/<loopId>/` 不入库。
+- **新工具首次使用前必须 A/A 标定**（Phase 1），证明其自身可重复；工具有任何改动 → 重新标定并重建基线。
+- 允许 AI 按需改进现有压测程序（M1），但须作为**独立迭代**完成（不与服务端改动混在同一轮），改动后重新标定基线。
+- **M3 的证据边界**：M3 可用于预筛与服务端病灶证据。若成功目标是端到端指标，`KEEP` 原则上仍需 M1/M2 证实；仅当预期收益低于 M1/M2 噪声分辨率时，允许以「M3 显著改善（≥ 3σ_M3）+ M1/M2 非劣（无超出 3σ 的退化）」作为 `KEEP` 依据，并在报告中注明。
+
+### 2.3 现有 M1 已知局限与过渡规避（工具改进后逐行删除本表对应行）
+
+| 已知局限（源码锚点） | 影响 | 过渡规避（必须执行） |
+|---|---|---|
+| 主循环全局串行节流：每发 1 包受 `sendInterval` 限制（`ServerTestContext` 主循环），`SendIntervalMs` 最小值为 1 | 全局发包上限 ≈ `1000 / SendIntervalMs` msg/s；加机器人可能只是撞上压测端上限 | 每次计算 `expectedSendRps = min(Bots × 1000 / BotSendIntervalMs, 1000 / SendIntervalMs)` 并与实际总请求数 / 时长比对；需要更高负载时用 `-SendIntervalMs 1`；RPS 不作主指标 |
+| 默认 `BotIdStart = 80000000 + HHmmss`，每轮新账号 | 每轮都在测注册 + 创角写库，库表越跑越大 | 所有对比测量**显式传固定 `-BotIdStart`**（同一 loop 不变）；首次使用该账号段的那一跑视为建号跑，结果丢弃（以日志确认后续轮为存量登录） |
+| 客户端统计从第 0 秒累计（`GlobalMessageStatistics` 含登录与预热期），服务端遥测/JFR 仅覆盖稳态窗口 | 两端时间窗不对齐 | 以服务端窗口指标（单请求成本、`serverTelemetry`、JFR）为主证据；客户端延迟作辅助，且 `DurationMinutes × 60 ≥ 5 × WarmupSeconds` 以稀释预热影响 |
+| 协议抽取使用全局 `Rnd`，无固定种子 | 每轮协议比例不同，单协议指标抖动 | 定向调优优先 `-ProtocolFilter`；混压时检查占比 > 5% 的协议，其请求占比相对偏差 ≤ 10%，否则 `INVALID` |
+| `-BaselineReport` 仅对比 4 个整体客户端指标，不校验参数一致 | 无法支撑单协议与服务端双端裁决 | AI 按 Phase 6 规则逐项计算并写 `verdict.json`（标注 `"mode": "manual"`），同时逐项比对 2.4 参数清单 |
+| 未采集服务端窗口内 ERROR/WARN 增量与慢任务超时 | “无新增异常”无据可查 | 测量前后各取一次 `deploy.ps1 -Action logs -Service <svc> -Lines <n>`，统计窗口内新增 `ERROR` / `ExecutionMonitor` 超时并写入 `verdict.json` |
+
+### 2.4 同口径参数清单（M1）
+
+`BotCount`、`BotIdStart`、`LoginConcurrency`、`LoginIntervalMs`、`SendIntervalMs`、`BotSendIntervalMs`、`DurationMinutes`、`WarmupSeconds`、`ProfileService`、`ProfileDurationSeconds`、`ProfileSettings`、`MethodTiming`、`SingleMessage`、`MsgGroup`、`ProtocolFilter`、`RunnerMode`，以及“测量前是否重启 + 预热时长”。M2/M3 用例须在 `metrics.json` 中声明等价的参数清单。
+
+---
+
+## 三、端到端自主调优闭环（Phase 0 → Phase 7）
+
+### Phase 0：目标、场景与工具选型，初始化循环状态
+
+1. 明确**成功目标**（如：目标协议 P90 < 20ms、`cpuMsPerRequest` 降 ≥ 20%、GC 停顿占比 < 1%）与**场景层级**（L1 单模块基准 / L2 登录风暴 / L3 共享状态争用 / L4 浸泡与存盘周期，定义见方法论文档第三节）。存盘周期毛刺、内存泄漏类问题必须选 L4（时长 ≥ 2 个存盘周期）。
+2. 按 2.2 选择测量工具（M1/M2/M3），如需编写新用例，在状态文件中登记计划。
+3. 环境与工作区体检：
    ```powershell
    pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action doctor
    pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action health -Service all
    git status --short
    ```
-   - 若远端 `ops/` 脚本有更新，先执行 `deploy.ps1 -Env test -Action sync-ops`。
-   - 若确认将修改源码，按 [AGENTS.md](../../../AGENTS.md) 启动主会话 SOP 任务（`Task -Operation Start`，默认 `T2`）。
+   - 远端 `ops/` 脚本有更新时先 `deploy.ps1 -Env test -Action sync-ops`。
+   - 本次调优范围内的宿主代码路径须无未提交的无关改动（否则先与用户确认），以保证补丁式回退可用。
+4. 创建或恢复循环状态文件 `.ai-workspace/.runtime/perf/loops/<loopId>/state.json`（结构见第四章）；**每个 Phase 结束都写回**，会话中断或上下文压缩后从该文件恢复。
 
 ---
 
-### Phase 1：阶梯探顶与采集干净基线（Step-Load & Baseline）
+### Phase 1：探顶、A/A 噪声标定与干净基线
 
-1. **未知容量上限时先做阶梯探顶**（默认由独立 Linux 压测机 `192.168.109.129` 远端发压，避免低负载采样全是空闲轮询）：
+1. **未知容量时先阶梯探顶**（M1）：
    ```powershell
    pwsh -NoProfile -File ./ops/deploy/run-stepload.ps1 `
-       -Env test `
-       -Tag knee_probe `
-       -BotSteps @(20, 50, 100) `
-       -DurationMinutes 1 `
-       -WarmupSeconds 12 `
-       -ProfileDurationSeconds 20
+       -Env test -Tag knee_probe -BotSteps @(20, 50, 100) `
+       -DurationMinutes 1 -WarmupSeconds 12 -ProfileDurationSeconds 20
    ```
-   读取 `STEPLOAD_REPORT.md` 中的 `Recommended Baseline BotCount`，选择拐点附近的稳态负载作为调优基线。
-2. **锁定基线压测 + 并发 JDK 25 采样 + 服务端 I/O 遥测窗口**，保存基线报告路径 `$baselineJson`：
-
-```powershell
-# 示例：由 129 远端混压 30 机器人 2 分钟，预热 20s 后自动重置 /gm-console/api/ops/perf 窗口并对 128 gameserver 并发采样 45s
-pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 `
-    -Env test `
-    -Tag baseline `
-    -ProfileService gameserver `
-    -BotCount 30 `
-    -LoginConcurrency 8 `
-    -BotSendIntervalMs 500 `
-    -DurationMinutes 2 `
-    -WarmupSeconds 20 `
-    -ProfileDurationSeconds 45
-```
-
-- 若聚焦特定业务模块/协议（如公会、商店、战斗），加 `-ProtocolFilter "<正则>"`（只改隔离目录 `messages.csv`，不污染仓库）。
-- 若已明确怀疑某组 Java 类/方法，可追加 `-MethodTiming "cn.game.games.net.game.module.<pkg>.*"` 开启 JDK 25 JEP 520 精细方法计时。
-- **基线有效性核验**：读取 `<runDir>/PERF_REPORT.md` 与 `<runDir>/profile/SUMMARY.md`，确认：
-  - `client.loginFail == 0` 且 `client.responseRatePercent >= 99.5%`（若基线本身大量超时或报错，先排查功能 Bug/配置/中间件，不要盲目调优）；
-  - `execution.profileCaptured == true` 且 JFR 存在有效样本。
+   读取 `STEPLOAD_REPORT.md` 时，除 `Recommended Baseline BotCount` 外**必须核验每档 `expectedSendRps` 与实际 RPS**：若 RPS 不再随档位增长而服务端 CPU 仍低，说明撞上的是压测端上限（`LOADGEN_SATURATED`），应调小 `SendIntervalMs` 后重探，而不是把它当服务端拐点。理想基线负载位于服务端 CPU 约 60%~80%、P90 开始上扬的区间。
+2. **重启目标服务 + 预热后采集基线，并做 A/A 标定**：同一代码、同一参数**连续 2~3 次**测量，计算各主指标的变异系数 σ；任一主指标 σ > 10% → 报告“环境不稳定”并停机，不进入调优。
+   ```powershell
+   pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action restart -Service gameserver
+   pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 `
+       -Env test -Tag baseline_aa1 -ProfileService gameserver `
+       -BotCount 30 -BotIdStart 90000000 -LoginConcurrency 8 `
+       -SendIntervalMs 1 -BotSendIntervalMs 500 `
+       -DurationMinutes 5 -WarmupSeconds 60 -ProfileDurationSeconds 45
+   # 重复 restart + 同参数（仅 Tag 不同）完成 aa2 / aa3
+   ```
+   - 聚焦模块时加 `-ProtocolFilter "<正则>"`；怀疑具体类/方法时用 `-MethodTiming`，但**基线与复测必须同开同关**。
+3. **基线有效性核验**：`client.loginFail == 0`、`client.responseRatePercent >= 99.5%`、`execution.profileCaptured == true` 且 JFR 有有效样本、满足 2.1 全部契约。基线本身大量超时或报错 → 先按 [debugging-playbook.md](../../context/debugging-playbook.md) 排查功能/配置/中间件问题，不盲目调优。
+4. 将 A/A 的中位数报告设为 `activeBaseline`，σ 写入 `state.json.noise`。
 
 ---
 
-### Phase 2：多维热点分诊矩阵（Root-Cause Triage）
+### Phase 2：多维热点分诊与可证伪假设
 
-读取 `<runDir>/perf-report.json` 与 `<runDir>/profile/SUMMARY.md`，按以下 5 维优先级定位**当前首要瓶颈**：
+读取 `perf-report.json`、`profile/SUMMARY.md`（及 M2/M3 的 `metrics.json`），按以下维度定位瓶颈：
 
-| 维度 | 核心证据来源 | 典型症状 | 常见优化方向（结合本服架构） |
+| 维度 | 核心证据来源 | 典型症状 | 常见优化方向（JDK 25 + 本服架构） |
 |---|---|---|---|
-| **1. 虚拟线程 Pinning / 锁竞争** | `jfrViews.pinned-threads`、`virtualThreads.end.virtualWithMonitorsOrBlocked`、`jfrViews.contention-by-site` | Carrier 线程被钉住、吞吐上不去但 CPU 偏低、长尾 P99 尖刺 | 将虚拟线程阻塞路径中的 `synchronized` 替换为 `ReentrantLock`；缩小共享缓存锁粒度；避免在锁内做 RPC/DB/Redis I/O |
-| **2. CPU 计算热点** | `jfrViews.cpu-time-hot-methods`（JDK 25 JEP 509 首选）、`jfrViews.hot-methods` | 业务方法/序列化/配表遍历/反射占高比例 CPU Samples | 消除循环内重复配表扫描与反射、预建索引/缓存不可变衍生数据、避免高频 `String.format` / 正则重编译 / 全量 Protobuf 拷贝 |
-| **3. 内存分配与 GC 压力** | `jfrViews.allocation-by-class`、`jfrViews.allocation-by-site`、`gc.gcPauseRatioPercent`、`gc.gcMaxPauseMs` | `gcPauseRatioPercent > 1%` 或大停顿引起协议 P99 抖动，热点位点高频分配 `byte[]`/`Calendar`/`HashMap$EntryIterator`/Jackson 缓冲 | 避免热路径频繁 `Calendar.getInstance()`（改用 `java.time` / 毫秒时间戳）、复用/预估集合初始容量、减少临时装箱与无谓快照全量克隆 |
-| **4. 云 DB / 云 Redis / 跨服 RPC 放大与慢调用** | `serverTelemetry.amplification`（`sqlPerRequest`/`redisPerRequest`/`rpcPerRequest`）、`serverTelemetry.ioStats`（Top SQL Mapper / Top Redis Key 前缀）、`serverTelemetry.hikariPool`、`serverTelemetry.mailboxes`、`client.topSlowProtocols` | 单请求触发数十次 Redis/SQL（N+1）、HikariCP `threadsAwaitingConnection > 0`、热点实体 `ActorMailbox` 队列积压、或特定协议 P99 远高于均值 | 合并循环内 N+1 Redis/MySQL 查询（改用 `RBatch`/批量 SQL/内存缓存）、检查缺失索引、拆分公共热点邮箱锁粒度、避免热路径同步阻塞非关键跨服调用 |
-| **5. 异常风暴与日志过载** | `jfrViews.exception-by-type`、`jfrViews.exception-by-site`、`RandomAccessFile.writeBytes0` | 高频抛出/捕获异常做流程控制，或同步日志/Protobuf `TextFormat` 打印占高 CPU | 消除常规分支抛异常（改用明确返回码/预判）、检查压测路径是否存在 `INFO` 级大报文日志序列化（遵循 `coding-style.md` 日志级别） |
+| **1. 锁竞争 / 串行排队** | `jfrViews.contention-by-site`、`serverTelemetry.mailboxes`、`MAILBOX_QUEUE` 分位、`jfrViews.pinned-threads` | CPU 不高但吞吐上不去、热点实体邮箱积压、P99 尖刺 | 缩小共享结构锁粒度、避免锁内做 RPC/DB/Redis I/O、拆分公共热点邮箱的非必要串行段。**JDK 25（JEP 491）下 `synchronized` 内阻塞已基本不再钉住载体线程，不要为“防 Pinning”机械地把 `synchronized` 换成 `ReentrantLock`**；仅当 JFR `VirtualThreadPinned` 实际计数 > 0 时，排查剩余的 Native/JNI 帧或类初始化（`<clinit>`）钉住 |
+| **2. CPU 计算热点** | `jfrViews.cpu-time-hot-methods`（JEP 509 首选）、`jfrViews.hot-methods` | 业务方法/序列化/配表遍历/反射占高比例 CPU | 消除循环内重复配表扫描与反射、预建索引、缓存不可变衍生数据、避免高频 `String.format` / 正则重编译 / 全量 Protobuf 拷贝 |
+| **3. 内存分配与 GC** | `jfrViews.allocation-by-class` / `allocation-by-site`、`gc.gcPauseRatioPercent`、`gc.gcMaxPauseMs` | GC 停顿占比 > 1% 或大停顿引起 P99 抖动 | 热路径用 `java.time` / 毫秒时间戳替代 `Calendar`、预估集合容量、减少装箱与无谓全量快照克隆 |
+| **4. DB / Redis / 跨服 RPC 放大** | `serverTelemetry.amplification`、`serverTelemetry.ioStats`、`serverTelemetry.hikariPool`、`client.topSlowProtocols` | 单请求数十次 Redis/SQL（N+1）、`threadsAwaitingConnection > 0` | 合并 N+1（`RBatch` / 批量 SQL / 内存缓存）、补索引、避免热路径同步阻塞非关键跨服调用 |
+| **5. 异常风暴与日志过载** | `jfrViews.exception-by-type` / `exception-by-site`、`RandomAccessFile.writeBytes0` | 异常做流程控制、同步大报文日志占高 CPU | 消除常规分支抛异常、检查 `INFO` 级大报文序列化（遵循 `coding-style.md` 日志级别） |
 
-定位到当前瓶颈清单后，阅读对应源码（结合 [module-map.md](../../context/module-map.md) 与 [ai-coding.md](../../context/ai-coding.md)），按收益高低排序，但**本轮只锁定排第 1 的单一问题**进入下一步，其余问题放入待验证候选队列（绝不合并修改）。
+**分诊输出（写入 `state.json.candidates`）**：
+1. 每个候选估算其**占比**（如热点帧 CPU 占比、该协议 I/O 放大次数），按阿姆达尔定律估算收益上限；**预期收益低于当前工具噪声分辨率（< 3σ）的候选，要么换更灵敏的工具（如 M3），要么不进入本轮**，不在边角问题上空耗轮次。
+2. 每个候选必须先写**可证伪假设**：`目标文件/方法 → 成因 → 预期变化的服务端病灶指标（名称、方向、量级）→ 预期变化的客户端指标`。未写假设的候选不得进入 Phase 3。
+3. 结合 [module-map.md](../../context/module-map.md) 与 [ai-coding.md](../../context/ai-coding.md) 阅读源码确认成因，按收益排序，**本轮只锁定排第 1 的单一问题**。
 
 ---
 
-### Phase 2.5：问题定性分流与开发者确认门禁（Bug vs. Design Trade-off Gate）
+### Phase 2.5：问题定性分流与开发者确认门禁
 
-对本轮锁定的**唯一目标问题**进行定性评估，决定“直接修改”还是“先与开发者确认”：
-
-| 定性类别 | 判定标准 | 本项目典型场景示例 | AI 必须执行的动作 |
+| 定性类别 | 判定标准 | 本项目典型场景 | AI 动作 |
 |---|---|---|---|
-| **A 类：纯 Bug / 无损等价优化** | 完全不改变外部业务语义、一致性时效、并发串行保护范围、容错重放机制及研发日常调试体验 | 分页参数漏传、循环内重复查不变配表/Spring Bean、同语义无锁日期计算替换 `Calendar`、日志 `additivity="true"` 误配导致同一内容重复写 3 个文件 | 记录单问题假设（目标文件、成因、预期改善的服务端指标与客户端指标），**直接进入 Phase 3** |
-| **B 类：设计取舍 / 契约变更** | 涉及一致性、实时性、弱网重放、并发顺序边界、存档崩溃窗口、连接池资源配额或测试服日志可观测性的权衡 | 关闭/调高测试服 `Net` 协议日志级别（影响联调排障）、给公会列表/排行榜加本地 TTL 缓存（牺牲强实时）、裁剪 `GameClient.recentMessages` 重放队列、改动 `playerId == 0` 登录邮箱路由模型、切换 `DAO` 虚拟线程/连接池并发上限、整行存档改脏标记 | **暂停动刀，先向开发者提问确认**：说明①当前代码的设计保护意图；②拟采用的优化方案（含折中开关方案，如仅压测模式生效）；③预期性能收益与取舍副作用。**待开发者确认方案后再进入 Phase 3** |
+| **A 类：纯 Bug / 无损等价优化** | 不改变外部业务语义、一致性时效、并发串行保护范围、容错重放机制及研发日常排障体验 | 分页参数漏传、循环内重复查不变配表/Spring Bean、同语义 `java.time` 替换 `Calendar`、日志 `additivity="true"` 误配导致重复落盘 | 记录假设后直接进入 Phase 3 |
+| **B 类：设计取舍 / 契约变更** | 涉及一致性、实时性、弱网重放、并发顺序边界、存档崩溃窗口、连接池配额或测试服日志可观测性的权衡 | 调整测试服 `Net` 协议日志、给公会列表/排行榜加本地 TTL 缓存、裁剪 `GameClient.recentMessages`、改动 `playerId == 0` 登录邮箱路由、调整 `DAO` 并发模型/连接池上限、整行存档改脏标记 | **暂停动刀**，按下方方式向开发者确认 |
 
-> **边界模糊原则**：只要不确定某处写法是“历史疏漏”还是“刻意取舍”，一律按 **B 类** 先向开发者确认，不擅自假设。
+**B 类确认方式（一次打断、逐个执行）**：
+- Phase 2 分诊完成后，若**高优先级候选（收益排序前列、预期收益可被测出）中含 B 类**，在动刀前**一次性**列出这些 B 类问题，每项说明：①当前设计的保护意图；②拟改方案与备选（含“仅压测开关下生效”等折中）；③预期收益 vs 副作用。开发者拍板后，再严格按“一次只改一个问题 + 滚动基线”逐个执行。
+- B 类问题不使用静态预授权清单，也**不得因未获确认就自动跳过高优 B 类、转而改低收益 A 类边角**；等待答复期间，仅可先处理预期收益同量级（≥ 3σ 可测）的 A 类候选。
+- 低优先级 B 类候选记入 `state.json.pendingDecisions`，在 Phase 7 报告中列出，永不自动实施。
+- **边界模糊原则**：不确定是“历史疏漏”还是“刻意取舍”，一律按 B 类处理。
 
 ---
 
-### Phase 3：实施单问题精准修改（Strictly Single-Problem Edit）
+### Phase 3：单问题精准修改（含表征测试与补丁检查点）
 
-1. **只修改当前锁定的这 1 个已确认问题**（严禁顺手搭车修改待办队列里的第 2 个问题），遵循 [coding-style.md](../../context/coding-style.md)（中文注释、异常日志至少 `warn`、`OpType`/保存链路契约不变）。
-2. 如改动触及 [project-policy.json](../../context/project-policy.json) 定义的高危触发器（`PlayerHelper` 资源变更、`CborSnappyUtil`/`DbEntity`/`PlayerSaveCoordinator` 持久化边界、`PbProtocol`/跨服 RPC），必须额外核对持久化冷重载与幂等语义；若超出 T2 范围，主动建议用户升级 T3。
+1. 尚未开任务时，此刻按 AGENTS.md `Task Start`（默认 T2）。
+2. **表征测试先行**：改动涉及缓存、批量合并、数据结构替换、序列化等复杂逻辑，且目标方法缺少直接单测时，先补一个锁定当前输入/输出/副作用的表征测试并确认通过；纯配置级调整（如 Log4j2 `additivity`）不强制。
+3. **补丁检查点**（不 commit 也能精确回退）：
+   - 代码基线 = Git 暂存区：每次 `KEEP` 后执行 `git add -- <本轮文件>`，把已保留成果固化到暂存区；
+   - 本轮修改完成后保存 `git diff --binary -- <本轮文件>`（工作区 vs 暂存区）为 `loops/<loopId>/iter<N>.patch`；
+   - 回退本轮：`git apply -R loops/<loopId>/iter<N>.patch`（或 `git restore --worktree -- <本轮文件>`，恢复到暂存区中的已保留状态），不会冲掉前几轮 `KEEP` 的成果。
+4. **只改当前锁定的 1 个已确认问题**，遵循 [coding-style.md](../../context/coding-style.md)。触及 [project-policy.json](../../context/project-policy.json) 高危触发器（`PlayerHelper` 资源变更、`CborSnappyUtil`/`DbEntity`/`PlayerSaveCoordinator` 持久化边界、`PbProtocol`/跨服 RPC）时额外核对冷重载与幂等语义；超出 T2 范围时主动建议升档。
 
 ---
 
 ### Phase 4：本地正确性门禁（部署前必过）
 
-在 PowerShell 会话中通过 `& ./ai-sop.ps1` 留证执行编译与定向回归测试：
+在 PowerShell 会话内用 `&` 调用（`-Arguments` 数组参数无法经 `pwsh -File` 传入）：
 
 ```powershell
 # 1. 编译门禁
-pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile compile-tests
+& ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile compile-tests
 
-# 2. 目标模块定向 JUnit 回归（严禁跳过）
-& ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch perf-regression-iter<N> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-stack/scripts/run-jvm-tests.ps1','-Project','<module>','-Test','<RelevantTestClass>') -TimeoutSeconds 900
+# 2. 目标模块定向 JUnit 回归（含 Phase 3 的表征测试，严禁跳过）
+& ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch perf-iter<N>-regression -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-stack/scripts/run-jvm-tests.ps1','-Project','<module>','-Test','<RelevantTestClass>') -TimeoutSeconds 900
 ```
 
-- 若改动涉及已有 GM 测试台或模块双轨验收套件，按 [project-tooling.md](../../context/project-tooling.md) 第 3.1 节同步运行 `-Profile gm-panel-check` / `-Profile module-acceptance-platform`。
-- **只有本地编译与相关单测全部 PASS，才允许进入 Phase 5。**
+- 改动涉及已有 GM 测试台或模块双轨验收套件时，按 [project-tooling.md](../../context/project-tooling.md) 第 3.1 节运行 `-Profile gm-panel-check` / `-Profile module-acceptance-platform`。
+- M3 基准用例同样经 `Task Run` 留证（`-Batch perf-iter<N>-bench`）。
+- **只有本地门禁全部 PASS，才允许进入 Phase 5。**
 
 ---
 
-### Phase 5：部署至 Linux `test` 并验活
+### Phase 5：部署至 Linux `test`、验活并记录构建指纹
 
-根据改动范围选择部署模式：
-- 仅改 `game` 模块且未改 `util`/`core`/`protocol`：可用 `-Mode inc`（或确认 `target/classes` 已最新编译时用 `-Mode fast` 快速迭代）；
-- 改动了 `util`/`core`/`protocol`：必须使用 `-Mode inc`（完整重打内部依赖 JAR）或 `-Mode full`：
+- 仅改 `game` 模块：`-Mode inc`（或确认 `target/classes` 已最新时 `-Mode fast`）；改动 `util`/`core`/`protocol`：`-Mode inc` 或 `-Mode full`。
 
 ```powershell
 pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action deploy -Service <gameserver|crossserver|loginserver> -Mode inc
 pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action health -Service all
 ```
 
-- 可选：执行一次快速单账号冒烟（`run_client.ps1 -TestClass cn.game.simulation.test.ai.ClientRuntimeIdentityTest -LoginUrl http://192.168.109.128:9390 -GameId game_test -TestAccount perf_smoke_iter<N>`）确保基础登录链路完好。
+- 记录本次构建指纹 `gitHead + sha256(git diff HEAD)` 到 `state.json` 与复测 Tag 说明中，证明测的确实是预期代码。
+- 可选单账号冒烟：`run_client.ps1 -TestClass cn.game.simulation.test.ai.ClientRuntimeIdentityTest -LoginUrl http://192.168.109.128:9390 -GameId game_test -TestAccount perf_smoke_iter<N>`。
 
 ---
 
-### Phase 6：同口径复测、双端数据实证与保留(滚动基线)/回滚裁决
+### Phase 6：两阶段同口径复测与规则化裁决
 
-使用与当前对比基线 **完全相同** 的压测参数，附带 `-BaselineReport`（第 1 轮指向初始 `baseline`，第 $N$ 轮指向最近一次被 `KEEP` 的复测报告）运行复测：
+部署本身已重启服务，复测前只需与基线**相同的预热时长**；参数与 `activeBaseline` 完全一致（2.4 清单），M1 附带 `-BaselineReport "<activeBaseline>/perf-report.json"`。
 
-```powershell
-pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 `
-    -Env test `
-    -Tag iter<N>_<single_issue_slug> `
-    -ProfileService <service> `
-    -BotCount <同当前基线> `
-    -LoginConcurrency <同当前基线> `
-    -BotSendIntervalMs <同当前基线> `
-    -DurationMinutes <同当前基线> `
-    -WarmupSeconds <同当前基线> `
-    -ProfileDurationSeconds <同当前基线> `
-    -BaselineReport "<current_active_baseline>/perf-report.json"
-```
+**记号**：σ = Phase 1 标定的该指标变异系数；改善幅度 Δ 按“越小越好”指标取 `(基线 − 复测) / 基线`。
 
-根据 `<iterN>/perf-report.json` 中的 `comparison`、`serverProfile` 与 `serverTelemetry` 做出严格的数据实证裁决：
+**阶段一：单次快筛（1 次复测）**
 
-| 裁决结果 | 判定条件（必须基于实测数据） | 后续动作 |
+| 结果 | 条件 | 动作 |
 |---|---|---|
-| **KEEP（实证有效·保留并滚动基线）** | 1) **正确性底线**：`responseRatePercent` 不低于基线且 `loginFail == 0`；<br>2) **客户端体感实证**：目标协议 P99/Avg 或整体 RPS 出现明确改善（通常 ≥ 5% 或消除长尾毛刺），且无其他协议明显恶化；<br>3) **服务端病灶实证**：本轮修改针对的内部指标（如对应方法 JFR CPU 占比、`MAILBOX_QUEUE`、`RPC_WAIT`、`sqlPerRequest`/`redisPerRequest`、GC 暂停占比或 Pinning 次数）同步显著下降，形成完整因果闭环 | 保留本轮单一改动；记录该项的前后实测数据对比；**将本轮 `<iterN>/perf-report.json` 更新为新的活动基线（Rolling Baseline）**；若还需优化下一个问题且未触及 5 轮熔断上限，回到 **Phase 2 / Phase 2.5** |
-| **NEUTRAL（数据未证实有效）** | 核心指标波动在 ±3% 噪声区间内，或服务端目标病灶指标未见明显下降（无法从测试数据证明该改动实际有效） | **默认 REVERT（回滚）**任何增加代码复杂度或触及设计取舍的改动，保持基线不变（仅极简纯 Bug 修复可在说明后保留）；连续 2 轮无实质收益时触发收敛停机 |
-| **REVERT（负优化·立即回退）** | 响应率下降、出现新增服务端异常/超时、或目标延迟/吞吐/GC 明显恶化 | 立即撤销本轮源码/配置改动，并重部署或执行 `deploy.ps1 -Env test -Action rollback -Service <svc>` 恢复到上一有效基线版本；记录失败假设避免重复尝试 |
+| `INVALID` | 违反 2.1 任一契约（参数/指纹不一致、发压饱和、样本不足、协议占比漂移、观测开销不一致） | 修正测量条件后重跑，不计入迭代次数 |
+| `REVERT` | 护栏被破坏：响应率下降 > 0.5 个百分点、`loginFail > 0`、窗口内新增 ERROR / 慢任务超时；或主指标退化超过 `max(3σ, 5%)`；或任一其他协议 P90 退化超过 `max(3σ, 10%)` | 立即回退（见下） |
+| `NEUTRAL` | 假设中声明的**服务端病灶指标**变化 < 1σ（无论客户端指标如何） | 默认回退；仅「A 类纯 Bug 修复」可标记 `KEEP_AS_BUGFIX` 保留，且不计为性能收益 |
+| 直接 `KEEP` | 主指标 Δ ≥ `max(3σ, 5%)`，且假设的服务端病灶指标同向显著变化，且无护栏/其他协议退化 | 保留并滚动基线 |
+| 进入阶段二 | 主指标 Δ 落在 1σ ~ `max(3σ, 5%)` 的临界带 | 加跑 2 次 |
+
+**阶段二：临界带确认（再跑 2 次，取 3 次中位数）**
+
+- 中位数 Δ ≥ `max(2σ, 3%)`、服务端病灶指标同向、护栏无退化 → `KEEP`；否则 → `NEUTRAL`（默认回退）。
+
+**裁决落盘**：每轮写 `loops/<loopId>/iter<N>/verdict.json`，至少包含：`verdict`、`mode`（`manual` 或脚本名）、参数指纹比对结果、构建指纹、各主指标与假设指标的基线值/复测值/Δ/σ、护栏指标、样本量、判定理由。
+
+**后续动作**：
+- **KEEP**：`git add -- <本轮文件>` 固化代码基线；本轮复测报告（阶段二时取中位数那次）直接升级为新的 `activeBaseline`——它本身就是“刚部署重启 + 相同预热”测得，无需再额外重启重测；σ 沿用 Phase 1（环境变更或累计 3 次 `KEEP` 后建议重新做一次 A/A 标定）。
+- **NEUTRAL / REVERT**：`git apply -R iter<N>.patch` → 本地编译 → `deploy -Mode inc` → `health` → 核对构建指纹等于上次 `KEEP` 的指纹；`deploy.ps1 -Action rollback` 只回退一个版本，仅作紧急恢复手段，不作为常规回退路径。失败假设写入 `state.json.rejectedHypotheses`，避免重复尝试。
+- 未触及熔断上限时回到 Phase 2 / 2.5 处理下一个候选。
 
 ---
 
 ### Phase 7：收尾交付与性能报告
 
-达到目标或触发熔断停机后：
-1. 确保最终保留代码已通过本轮最新编译与相关单测验证，且符合 `AGENTS.md` 当前档位同步要求（`RecordSync` + `Task Complete`）。
-2. 向用户交付结构化调优报告，至少包含：
-   - **实验口径**：目标环境 `test`、服务版本、负载参数与采样时长；
-   - **基线 vs 最终核心指标对比表**（RPS、加权 Avg、目标协议 P50/P90/P99、响应率、CPU%、RSS、GC 停顿次数/占比、虚拟线程 Pinning 数）；
-   - **每轮迭代台账**（假设 → 改动文件 → 量化变化 → KEEP/REVERT 结论）；
-   - **报告产物路径**（基线与终版 `PERF_REPORT.md` / `profile/SUMMARY.md`）；
-   - **残余次要瓶颈与后续建议**（下一步可优化方向）。
+1. 核对工作区只剩历次 `KEEP` 的改动（`git diff --cached` 与各 `KEEP` 轮补丁一致，工作区无已回退残留），且已通过最新编译与相关单测；按 AGENTS.md 完成 `RecordSync`（新增或修改的测量用例、表征测试归入 `-Tests`）与 `Task Complete`（按 `auto-push` 策略提交推送）。
+2. 交付结构化调优报告，至少包含：
+   - **实验口径**：环境、JDK 版本、场景层级、测量工具（M1/M2/M3 及用例路径）、负载参数、噪声 σ；
+   - **基线 vs 最终对比表**：单请求成本（CPU ms / 分配字节 / SQL / Redis / RPC）、目标协议 P50/P90/P99、响应率、CPU%、RSS、GC 停顿次数/占比、锁竞争与 `VirtualThreadPinned` 计数；
+   - **每轮迭代台账**：假设 → 改动文件 → 量化变化（含 σ 与样本量）→ 裁决 → `verdict.json` 路径；
+   - **待开发者决策的 B 类清单**（`pendingDecisions`）与**被否决的假设**；
+   - **测量工具改进建议**（如 2.3 中仍未消除的局限）与残余瓶颈。
+
+---
+
+## 四、循环状态文件 `state.json`
+
+路径：`.ai-workspace/.runtime/perf/loops/<loopId>/state.json`（运行时产物，不入库）。最小结构：
+
+```json
+{
+  "loopId": "20261217_guild_cpu",
+  "feature": "<Feature>", "taskId": "<TaskId 或 null（尚未开任务）>",
+  "goal": "目标协议 GuildList P90 < 20ms 且 cpuMsPerRequest 降 ≥ 20%",
+  "scenario": { "level": "L1", "instrument": "M1", "params": { "BotCount": 30, "BotIdStart": 90000000, "SendIntervalMs": 1 } },
+  "noise": { "cpuMsPerRequest": 0.03, "targetP90Ms": 0.06 },
+  "activeBaseline": { "report": "<runDir>/perf-report.json", "buildFingerprint": "<gitHead>+<diffSha256>" },
+  "iteration": 2, "budget": { "maxIterations": 5, "maxHours": 3, "consecutiveNonKeep": 0 },
+  "candidates": [ { "id": "C3", "class": "A", "share": "12% CPU", "hypothesis": "...", "expectedMetric": "sqlPerRequest", "expectedDelta": "-40%" } ],
+  "pendingDecisions": [ { "id": "C2", "class": "B", "proposal": "...", "tradeoff": "..." } ],
+  "history": [ { "iter": 1, "candidate": "C1", "patch": "iter1.patch", "verdict": "KEEP", "verdictFile": "iter1/verdict.json" } ],
+  "rejectedHypotheses": [ "..." ]
+}
+```
+
+恢复规则：会话中断或上下文压缩后，先读 `state.json` 与最近一次 `verdict.json`，核对当前工作区/暂存区与 `history` 一致后再继续；不一致时停止并向用户报告，不猜测。
