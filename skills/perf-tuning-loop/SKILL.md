@@ -63,20 +63,19 @@ description: 面向本 Java 游戏服务端的自主「场景与测量工具选�
 - 允许 AI 按需改进现有压测程序（M1），但须作为**独立迭代**完成（不与服务端改动混在同一轮），改动后重新标定基线。
 - **M3 的证据边界**：M3 可用于预筛与服务端病灶证据。若成功目标是端到端指标，`KEEP` 原则上仍需 M1/M2 证实；仅当预期收益低于 M1/M2 噪声分辨率时，允许以「M3 显著改善（≥ 3σ_M3）+ M1/M2 非劣（无超出 3σ 的退化）」作为 `KEEP` 依据，并在报告中注明。
 
-### 2.3 现有 M1 已知局限与过渡规避（工具改进后逐行删除本表对应行）
+### 2.3 M1 已内建测量能力与使用要点
 
-| 已知局限（源码锚点） | 影响 | 过渡规避（必须执行） |
-|---|---|---|
-| 主循环全局串行节流：每发 1 包受 `sendInterval` 限制（`ServerTestContext` 主循环），`SendIntervalMs` 最小值为 1 | 全局发包上限 ≈ `1000 / SendIntervalMs` msg/s；加机器人可能只是撞上压测端上限 | 每次计算 `expectedSendRps = min(Bots × 1000 / BotSendIntervalMs, 1000 / SendIntervalMs)` 并与实际总请求数 / 时长比对；需要更高负载时用 `-SendIntervalMs 1`；RPS 不作主指标 |
-| 默认 `BotIdStart = 80000000 + HHmmss`，每轮新账号 | 每轮都在测注册 + 创角写库，库表越跑越大 | 所有对比测量**显式传固定 `-BotIdStart`**（同一 loop 不变）；首次使用该账号段的那一跑视为建号跑，结果丢弃（以日志确认后续轮为存量登录） |
-| 客户端统计从第 0 秒累计（`GlobalMessageStatistics` 含登录与预热期），服务端遥测/JFR 仅覆盖稳态窗口 | 两端时间窗不对齐 | 以服务端窗口指标（单请求成本、`serverTelemetry`、JFR）为主证据；客户端延迟作辅助，且 `DurationMinutes × 60 ≥ 5 × WarmupSeconds` 以稀释预热影响 |
-| 协议抽取使用全局 `Rnd`，无固定种子 | 每轮协议比例不同，单协议指标抖动 | 定向调优优先 `-ProtocolFilter`；混压时检查占比 > 5% 的协议，其请求占比相对偏差 ≤ 10%，否则 `INVALID` |
-| `-BaselineReport` 仅对比 4 个整体客户端指标，不校验参数一致 | 无法支撑单协议与服务端双端裁决 | AI 按 Phase 6 规则逐项计算并写 `verdict.json`（标注 `"mode": "manual"`），同时逐项比对 2.4 参数清单 |
-| 未采集服务端窗口内 ERROR/WARN 增量与慢任务超时 | “无新增异常”无据可查 | 测量前后各取一次 `deploy.ps1 -Action logs -Service <svc> -Lines <n>`，统计窗口内新增 `ERROR` / `ExecutionMonitor` 超时并写入 `verdict.json` |
+`run-loadtest.ps1`、`ServerTestContext`、`GlobalMessageStatistics`、`profile.sh` 与 `compare-perf.ps1` 已内建以下测量契约保障，调用时须遵循对应约定：
+- **解除全局单包串行节流（`-SendIntervalMs 0` 默认生效）**：`ServerTestContext` 默认整轮批量轮询就绪客户端（无包可发时休眠 `1ms`），不再受 `1000 / SendIntervalMs` 全局天花板限制，自动输出 `expectedSendRps`、`actualSendRps` 与 `loadGenSaturated`。
+- **存量账号池复用（固定 `-BotIdStart`）**：同一调优循环（含 A/A 标定与历次复测）**必须显式传入同一个固定 `-BotIdStart`**（如 `90000000`）；首次使用新号段的那一跑会触发注册与创角写库，仅作建号预热跑，不得纳入 A/A 标定或对比基线。
+- **双端稳态窗口对齐（`-WarmupSeconds`）**：客户端 `GlobalMessageStatistics` 通过 `-Dpressure.warmupSeconds` 自动剔除预热期内发出的登录与冷启动请求（记录于 `client.warmupExcluded`），与服务端 `/gm-console/api/ops/perf/reset` 及 `profile.sh` 稳态窗口对齐。
+- **每机器人独立确定性随机源（`-Seed` 默认 `20261217`）**：每个 `botId` 派生独立 `Random` 实例，不受其他机器人网络回包快慢干扰；`compare-perf.ps1` 自动校验高占比协议（>5%）的请求占比相对漂移 ≤ 10%。
+- **单请求效率与异常增量自动采集**：`profile.sh` 基于 `/proc/<pid>/stat` 内核时钟滴答差值精确计算采样窗口内的 `windowCpuMs` 与 `serverErrorLogDelta` / `serverTimeoutLogDelta`，`run-loadtest.ps1` 自动汇总 `efficiency.cpuMsPerRequest`、`sqlPerRequest`、`redisPerRequest`、`rpcPerRequest`。
+- **确定性对比与噪声标定引擎**：统一由 `ops/deploy/compare-perf.ps1`（`-Mode calibrate` / `-Mode verdict`）校验 19 项参数一致性并生成 `noise.json` 与 `verdict.json`。
 
-### 2.4 同口径参数清单（M1）
+### 2.4 同口径参数清单（M1，由 `compare-perf.ps1` 自动强校验）
 
-`BotCount`、`BotIdStart`、`LoginConcurrency`、`LoginIntervalMs`、`SendIntervalMs`、`BotSendIntervalMs`、`DurationMinutes`、`WarmupSeconds`、`ProfileService`、`ProfileDurationSeconds`、`ProfileSettings`、`MethodTiming`、`SingleMessage`、`MsgGroup`、`ProtocolFilter`、`RunnerMode`，以及“测量前是否重启 + 预热时长”。M2/M3 用例须在 `metrics.json` 中声明等价的参数清单。
+`env`、`runnerMode`、`profileService`、`profileSettings`、`methodTiming`、`restartBeforeRun`、`botCount`、`botIdStart`、`seed`、`loginConcurrency`、`loginIntervalMs`、`sendIntervalMs`、`botSendIntervalMs`、`durationMinutes`、`warmupSeconds`、`profileDurationSeconds`、`singleMessage`、`msgGroup`、`protocolFilter`。M2/M3 用例须在 `metrics.json` 中声明等价的参数清单。
 
 ---
 
@@ -102,24 +101,30 @@ description: 面向本 Java 游戏服务端的自主「场景与测量工具选�
 
 1. **未知容量时先阶梯探顶**（M1）：
    ```powershell
-   pwsh -NoProfile -File ./ops/deploy/run-stepload.ps1 `
+   & ./ops/deploy/run-stepload.ps1 `
        -Env test -Tag knee_probe -BotSteps @(20, 50, 100) `
        -DurationMinutes 1 -WarmupSeconds 12 -ProfileDurationSeconds 20
    ```
    读取 `STEPLOAD_REPORT.md` 时，除 `Recommended Baseline BotCount` 外**必须核验每档 `expectedSendRps` 与实际 RPS**：若 RPS 不再随档位增长而服务端 CPU 仍低，说明撞上的是压测端上限（`LOADGEN_SATURATED`），应调小 `SendIntervalMs` 后重探，而不是把它当服务端拐点。理想基线负载位于服务端 CPU 约 60%~80%、P90 开始上扬的区间。
-2. **重启目标服务 + 预热后采集基线，并做 A/A 标定**：同一代码、同一参数**连续 2~3 次**测量，计算各主指标的变异系数 σ；任一主指标 σ > 10% → 报告“环境不稳定”并停机，不进入调优。
+2. **重启目标服务 + 预热后采集基线，并用 `compare-perf.ps1 -Mode calibrate` 做 A/A 标定**：同一代码、同一参数（建议带 `-RestartBeforeRun` 与固定已建号的 `-BotIdStart`）**连续 2~3 次**测量，自动计算各主指标的变异系数 σ；若输出 `CALIBRATION_STATUS=UNSTABLE_ENVIRONMENT`（任一主指标 σ > 10%）→ 报告“环境不稳定”并停机，不进入调优。
    ```powershell
-   pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action restart -Service gameserver
+   # 连续运行 aa1 / aa2（必要时 aa3），注意首次启用新 BotIdStart 段需先跑一次建号预热并丢弃
    pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 `
-       -Env test -Tag baseline_aa1 -ProfileService gameserver `
-       -BotCount 30 -BotIdStart 90000000 -LoginConcurrency 8 `
-       -SendIntervalMs 1 -BotSendIntervalMs 500 `
+       -Env test -Tag baseline_aa1 -ProfileService gameserver -RestartBeforeRun `
+       -BotCount 30 -BotIdStart 90000000 -Seed 20261217 -LoginConcurrency 8 `
+       -SendIntervalMs 0 -BotSendIntervalMs 500 `
        -DurationMinutes 2 -WarmupSeconds 45 -ProfileDurationSeconds 45
-   # 重复 restart + 同参数（仅 Tag 不同）完成 aa2（必要时 aa3）
+
+   # A/A 标定：输出 noise.json 并自动选出中位数报告作为 activeBaseline（在 pwsh 会话中用 & 传数组，或用逗号拼接路径）
+   & ./ops/deploy/compare-perf.ps1 `
+       -Mode calibrate `
+       -Reports @("<aa1>/perf-report.json", "<aa2>/perf-report.json", "<aa3>/perf-report.json") `
+       -PrimaryMetric cpuMsPerRequest `
+       -OutJson ".ai-workspace/.runtime/perf/loops/<loopId>/noise.json"
    ```
    - 聚焦模块时加 `-ProtocolFilter "<正则>"`；怀疑具体类/方法时用 `-MethodTiming`，但**基线与复测必须同开同关**。
-3. **基线有效性核验**：`client.loginFail == 0`、`client.responseRatePercent >= 99.5%`、`execution.profileCaptured == true` 且 JFR 有有效样本、满足 2.1 全部契约。基线本身大量超时或报错 → 先按 [debugging-playbook.md](../../context/debugging-playbook.md) 排查功能/配置/中间件问题，不盲目调优。
-4. 将 A/A 的中位数报告设为 `activeBaseline`，σ 写入 `state.json.noise`。
+3. **基线有效性核验**：确认 `noise.json` 中 `status == "CALIBRATED"`，`execution.profileCaptured == true` 且 JFR 有有效样本。基线本身大量超时或报错 → 先按 [debugging-playbook.md](../../context/debugging-playbook.md) 排查功能/配置/中间件问题，不盲目调优。
+4. 将 `noise.json.recommendedActiveBaseline` 设为 `activeBaseline`，`noise.json` 路径与 σ 写入 `state.json.noise`。
 
 ---
 
@@ -203,9 +208,24 @@ pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action health -Service 
 
 ### Phase 6：两阶段同口径复测与规则化裁决
 
-部署本身已重启服务，复测前只需与基线**相同的预热时长**；参数与 `activeBaseline` 完全一致（2.4 清单），M1 附带 `-BaselineReport "<activeBaseline>/perf-report.json"`。
+部署本身已重启服务（若 `activeBaseline` 使用了 `-RestartBeforeRun`，复测要么同样传 `-RestartBeforeRun`，要么在部署后保持一致配置；注意 `compare-perf.ps1` 会强校验 `restartBeforeRun` 字段一致），参数与 `activeBaseline` 完全一致（2.4 清单），M1 附带 `-BaselineReport "<activeBaseline>/perf-report.json"`。
 
 **记号**：σ = Phase 1 标定的该指标变异系数；改善幅度 Δ 按“越小越好”指标取 `(基线 − 复测) / 基线`。
+
+**裁决命令（M1 必须通过 `compare-perf.ps1` 执行）**：
+
+```powershell
+# 阶段一单次快筛（若返回 VERDICT=NEED_STAGE2_CONFIRM，再补跑 iter<N>_r2、iter<N>_r3 后把 3 份报告一并传入 -CandidateReports）
+& ./ops/deploy/compare-perf.ps1 `
+    -Mode verdict `
+    -BaselineReport "<activeBaseline>/perf-report.json" `
+    -CandidateReports @("<iterN>/perf-report.json") `
+    -NoiseFile ".ai-workspace/.runtime/perf/loops/<loopId>/noise.json" `
+    -PrimaryMetric cpuMsPerRequest `
+    -HypothesisMetric <sqlPerRequest|redisPerRequest|cpuMsPerRequest|...> `
+    -OutJson ".ai-workspace/.runtime/perf/loops/<loopId>/iter<N>/verdict.json" `
+    -OutMarkdown ".ai-workspace/.runtime/perf/loops/<loopId>/iter<N>/VERDICT.md"
+```
 
 **阶段一：单次快筛（1 次复测）**
 

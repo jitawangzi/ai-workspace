@@ -98,16 +98,17 @@ pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action heap-histo -Serv
 
 ```powershell
 # 1. 阶梯探顶找容量拐点（129 远端发压，首轮编译并同步一次，后续阶梯 0 字节重复上传）
-pwsh -NoProfile -File ./ops/deploy/run-stepload.ps1 -Env test -Tag mix_knee -BotSteps @(20, 50, 100) -DurationMinutes 1 -WarmupSeconds 12 -ProfileDurationSeconds 20
+& ./ops/deploy/run-stepload.ps1 -Env test -Tag mix_knee -BotSteps @(20, 50, 100) -DurationMinutes 1 -WarmupSeconds 12 -ProfileDurationSeconds 20
 
-# 2. 固定基线压测（默认 -RunnerMode auto -> remote 192.168.109.129；如需回退本机可传 -RunnerMode local）
-pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 -Env test -Tag baseline -BotCount 30 -DurationMinutes 1 -WarmupSeconds 15 -ProfileDurationSeconds 25
+# 2. 固定基线压测（默认 -SendIntervalMs 0 无全局串行限速、固定 -BotIdStart 存量账号池与 -Seed 每Bot独立随机源、自动剔除预热期客户端统计）
+pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 -Env test -Tag baseline_aa1 -BotCount 30 -BotIdStart 90000000 -Seed 20261217 -DurationMinutes 2 -WarmupSeconds 45 -ProfileDurationSeconds 45 -RestartBeforeRun
 
 # 3. 单协议/模块定向压测（使用 -ProtocolFilter 筛选 messages.csv 正则，不改源码仓库）
-pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 -Env test -Tag guild_only -BotCount 30 -ProtocolFilter "Guild|PlayerHeartbeat" -DurationMinutes 1
+pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 -Env test -Tag guild_only -BotCount 30 -BotIdStart 90000000 -ProtocolFilter "Guild|PlayerHeartbeat" -DurationMinutes 1
 
-# 4. 优化并重部署后，携带 -BaselineReport 自动计算前后量化增量
-pwsh -NoProfile -File ./ops/deploy/run-loadtest.ps1 -Env test -Tag iter1 -BotCount 30 -DurationMinutes 1 -WarmupSeconds 15 -ProfileDurationSeconds 25 -BaselineReport ".ai-workspace/.runtime/perf/<baseline>/perf-report.json"
+# 4. A/A 噪声标定与优化后规则化对比裁决（compare-perf.ps1 输出 noise.json 与 verdict.json）
+& ./ops/deploy/compare-perf.ps1 -Mode calibrate -Reports @("<aa1>/perf-report.json","<aa2>/perf-report.json") -PrimaryMetric cpuMsPerRequest -OutJson "<loopDir>/noise.json"
+& ./ops/deploy/compare-perf.ps1 -Mode verdict -BaselineReport "<baseline>/perf-report.json" -CandidateReports @("<iter1>/perf-report.json") -NoiseFile "<loopDir>/noise.json" -PrimaryMetric cpuMsPerRequest -OutJson "<loopDir>/iter1/verdict.json"
 ```
 
 ---
