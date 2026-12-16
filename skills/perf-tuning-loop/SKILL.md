@@ -8,7 +8,7 @@ description: 面向本 Java 游戏服务端的自主「场景与测量工具选�
 > **真源与架构边界声明**：
 > - 本 Skill 唯一真源位于 `.ai-workspace/skills/perf-tuning-loop/SKILL.md`（随 `.ai-workspace.git` 版本控制，经安装器投影至 `.agents/skills/` 与 `.claude/skills/`）；**调优纪律只在本文件维护**，[linux-ops-and-perf.md](../../context/linux-ops-and-perf.md)（命令与环境）和 [doc/server-loadtest-and-perf-methodology.md](../../../doc/server-loadtest-and-perf-methodology.md)（方法论与 L1~L4 场景定义）只做引用，不复写规则。
 > - 运行时运维脚本与压测编排器位于独立仓库 `ops/`（`game-ops.git`）；压测客户端位于 `simulationclient/`。
-> - **运行时基准**：Linux `test`（`128`）与压测机（`129`）统一运行 **OpenJDK 25**；本 Skill 的分诊方向按 JDK 25 语义编写（宿主编译目标仍可能为 21，以 `pom.xml` 为准，不影响运行时分诊）。
+> - **运行时基准（统一锁定 JDK 25）**：本项目已确定全面采用 **OpenJDK 25 LTS**（Linux `test` 服 `128`、压测机 `129` 及未来生产环境均统一运行 JDK 25；本地开发机与 Maven `pom.xml` 编译目标后续将独立任务升级对齐至 25）。本 Skill 的全部采样与分诊方向均严格按 **JDK 25 运行时语义**（JEP 491 虚拟线程 `synchronized` 无常规 Pinning、JEP 509 CPU-Time 采样、JEP 520 方法计时）定稿，严禁在低于 JDK 25 的 JVM 上做性能归因。
 > - **SOP 档位纪律**：只读的压测体检、采样与诊断**不提前开 SOP 任务**；**确定要修改源码 / 配置 / 测试或压测用例前**按宿主根 [AGENTS.md](../../../AGENTS.md) `Task Start`（默认 **T2**，整个调优循环共用同一个 `taskId`）。若 Guard 拦截了采样命令本身（如编译写入），按拦截提示先 `Start` 再继续。触及五大高危触发器且明显超纲时主动建议升档，不擅自升档。
 > - **版本控制**：`vcsDeliveryPolicy.hostCode = auto-push`，但**循环中途禁止 commit/push**；仅在 Phase 7 `Task Complete` 时随策略提交最终保留（`KEEP`）的改动。
 
@@ -35,7 +35,7 @@ description: 面向本 Java 游戏服务端的自主「场景与测量工具选�
 |---|---|---|
 | **同口径指纹** | 基线与复测的全部负载/采样参数一致（见 2.4 清单），并记录代码指纹 `gitHead + sha256(git diff HEAD)` | `INVALID` |
 | **稳态窗口对齐** | 客户端与服务端指标覆盖同一稳态窗口（预热期样本必须排除或已知并按 2.3 规避） | 客户端指标降级为辅助证据 |
-| **发压能力核验** | 记录理论发包率 `expectedSendRps` 与实际发包率 `actualSendRps`；`actual < 95% × expected` 或压测机 CPU 饱和 → `LOADGEN_SATURATED` | `INVALID` |
+| **发压能力核验** | 记录理论发包上限 `expectedSendRps` 与实际发包率 `actualSendRps`；当服务端平均 RT 远小于 `BotSendIntervalMs` 时若 `actual < 85% × expected`，或压测机 CPU > 80% / 主循环明显滞后 → `LOADGEN_SATURATED` | `INVALID` |
 | **样本量下限** | 用 P99 下结论的目标协议在窗口内样本数 ≥ 1000；不足时改用 P90（≥ 200 样本），再不足则延长时长 | 该分位不得作为裁决依据 |
 | **观测开销一致** | `ProfileSettings`、`MethodTiming`（JEP 520 插桩有开销）、日志级别等两边一致；重型诊断采样与裁决测量可拆成两次跑 | `INVALID` |
 | **JVM 状态对等** | 每次测量均为「目标服务刚重启 + 相同预热（≥ 45~60s）」后的稳态 | `INVALID` |
@@ -49,7 +49,7 @@ description: 面向本 Java 游戏服务端的自主「场景与测量工具选�
 
 ### 2.2 测量工具选型（Phase 0 必选，按问题选工具而非反过来）
 
-现有压测程序（`run-loadtest.ps1` / `ServerTestContext`）是**协议级随机混压**工具，适合端到端体检，但不一定适合定向验证某个热点。AI 应按问题性质选择或**自行编写针对性用例**：
+现有压测程序（`run-loadtest.ps1` / `ServerTestContext`）早期主要面向**协议级通用随机压测**开发，逻辑较轻量粗糙，适合做宏观混压体检或无复杂前置状态的单模块发包，但**并不能覆盖所有需要精细状态前置或高强度单点争用的性能瓶颈**。因此，AI 在调优前必须先评估现有压测程序是否能真实复现目标瓶颈，按需选择、改进压测工具或**自行编写针对性的压测/基准测试用例**：
 
 | 工具 | 形态 | 适用 | 产物与位置 |
 |---|---|---|---|
@@ -114,8 +114,8 @@ description: 面向本 Java 游戏服务端的自主「场景与测量工具选�
        -Env test -Tag baseline_aa1 -ProfileService gameserver `
        -BotCount 30 -BotIdStart 90000000 -LoginConcurrency 8 `
        -SendIntervalMs 1 -BotSendIntervalMs 500 `
-       -DurationMinutes 5 -WarmupSeconds 60 -ProfileDurationSeconds 45
-   # 重复 restart + 同参数（仅 Tag 不同）完成 aa2 / aa3
+       -DurationMinutes 2 -WarmupSeconds 45 -ProfileDurationSeconds 45
+   # 重复 restart + 同参数（仅 Tag 不同）完成 aa2（必要时 aa3）
    ```
    - 聚焦模块时加 `-ProtocolFilter "<正则>"`；怀疑具体类/方法时用 `-MethodTiming`，但**基线与复测必须同开同关**。
 3. **基线有效性核验**：`client.loginFail == 0`、`client.responseRatePercent >= 99.5%`、`execution.profileCaptured == true` 且 JFR 有有效样本、满足 2.1 全部契约。基线本身大量超时或报错 → 先按 [debugging-playbook.md](../../context/debugging-playbook.md) 排查功能/配置/中间件问题，不盲目调优。
@@ -221,7 +221,7 @@ pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action health -Service 
 
 - 中位数 Δ ≥ `max(2σ, 3%)`、服务端病灶指标同向、护栏无退化 → `KEEP`；否则 → `NEUTRAL`（默认回退）。
 
-**裁决落盘**：每轮写 `loops/<loopId>/iter<N>/verdict.json`，至少包含：`verdict`、`mode`（`manual` 或脚本名）、参数指纹比对结果、构建指纹、各主指标与假设指标的基线值/复测值/Δ/σ、护栏指标、样本量、判定理由。
+**裁决落盘**：优先调用 `ops/deploy/compare-perf.ps1` 自动校验参数一致性并生成 `loops/<loopId>/iter<N>/verdict.json`（若 `compare-perf.ps1` 尚未覆盖当前 M2/M3 自定义指标格式，则按本节规则严格计算并标注 `"mode": "manual"`）。`verdict.json` 至少包含：`verdict`、`mode`（`compare-perf.ps1` 或 `manual`）、参数指纹比对结果、构建指纹、各主指标与假设指标的基线值/复测值/Δ/σ、护栏指标、样本量、判定理由。
 
 **后续动作**：
 - **KEEP**：`git add -- <本轮文件>` 固化代码基线；本轮复测报告（阶段二时取中位数那次）直接升级为新的 `activeBaseline`——它本身就是“刚部署重启 + 相同预热”测得，无需再额外重启重测；σ 沿用 Phase 1（环境变更或累计 3 次 `KEEP` 后建议重新做一次 A/A 标定）。

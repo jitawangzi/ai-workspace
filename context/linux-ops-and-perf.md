@@ -82,8 +82,8 @@ pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action heap-histo -Serv
   - `cpu-time-hot-methods`（JDK 25 JEP 509 真实 CPU 消耗，比传统 safepoint-biased 采样更准）
   - `hot-methods`（执行抽样热点）
   - `allocation-by-class` / `allocation-by-site`（高频临时对象分配与 GC 压力根因）
-  - `contention-by-site`（锁竞争热点）
-  - `pinned-threads` + `virtualThreads.end.virtualWithMonitorsOrBlocked`（虚拟线程 Carrier Pinning 风险，本服基于虚拟线程模型，属于高危信号）
+  - `contention-by-site`（锁竞争与串行等待主视图）
+  - `pinned-threads`（JDK 25 JEP 491 下常规 `synchronized` 阻塞已不再钉死载体线程；仅当该视图实际计数 `> 0` 时排查 Native/JNI 或 `<clinit>` 钉住）
   - `gc` / `gc-pauses` / `gc.gcPauseRatioPercent`（GC 停顿占比与最大停顿）
 
 ---
@@ -124,6 +124,4 @@ pwsh -NoProfile -File ./run_client.ps1 `
     -TestAccount linux_smoke_001
 ```
 
-需要进入完整的「基线压测 → 热点剖析 → 纯Bug/设计取舍分流确认 → 单问题优化 → 正确性回归 → 重部署复测 → 数据实证保留(滚动基线)/回滚」自主闭环时，请严格遵循 [perf-tuning-loop Skill](../skills/perf-tuning-loop/SKILL.md)：
-- **纯 Bug 直修 vs 设计取舍必先确认**：纯实现缺陷/无损等价优化可直接进单问题闭环；凡涉及可观测性（如关闭测试服 `Net` 抓包日志）、实时一致性（如加本地 TTL 缓存）、弱网重放内存、并发邮箱串行边界或持久化策略的设计取舍，**修改前必须先与开发者确认方案**。
-- **一次只改一个问题 + 测试数据实证**：严禁一轮打包混改多个瓶颈；每修改 1 个问题必须单独复测并携带 `-BaselineReport`，用客户端 RT/RPS 与服务端 JFR/探针双端数据证明该单项实际有效（有效则将其升级为下一问题的滚动基线，无实证或退化则立即回滚）。
+需要开展性能热点定位与代码调优闭环时，全部测量有效性契约、工具选型（M1/M2/M3）、A/B 类设计取舍确认门禁、单问题滚动基线与裁决规则均以唯一真源 [perf-tuning-loop Skill](../skills/perf-tuning-loop/SKILL.md) 为准（本文档不重复维护调优纪律）。
