@@ -270,6 +270,15 @@ function Stop-ExistingTestNodes([string[]]$NodeIds) {
 }
 
 function Start-ClusterProcess([string]$App, [string]$NodeId, [string]$LogDir) {
+    $libDir = if ($App -in @('game', 'cross')) {
+        Join-Path $hostRoot 'game/target/lib'
+    } else {
+        Join-Path $hostRoot 'login/target/lib'
+    }
+    $libJars = if (Test-Path -LiteralPath $libDir -PathType Container) { @(Get-ChildItem -LiteralPath $libDir -Filter '*.jar' -File -ErrorAction SilentlyContinue) } else { @() }
+    if ($libJars.Count -eq 0) {
+        throw "LIVE_ACCEPTANCE_LIB_MISSING: 缺少运行时依赖目录或 JAR 为空 ($libDir)。请带 -AutoCompile 重新运行，或先执行 'mvn -B -DskipTests -pl game,login -am dependency:copy-dependencies'。"
+    }
     $classpath = if ($App -in @('game', 'cross')) {
         "$hostRoot\game\target\classes;$hostRoot\util\target\classes;$hostRoot\core\target\classes;$hostRoot\protocol\target\classes;$hostRoot\game\target\lib\*"
     } else {
@@ -285,7 +294,7 @@ function Start-ClusterProcess([string]$App, [string]$NodeId, [string]$LogDir) {
     [IO.Directory]::CreateDirectory($workDir) | Out-Null
     $outLog = Join-Path $LogDir "$App.stdout.log"
     $errLog = Join-Path $LogDir "$App.stderr.log"
-    $metaFolder = Join-Path (Split-Path -Parent $hostRoot) 'configs\Server'
+    $metaFolder = Join-Path (Split-Path -Parent $hostRoot) 'configs/Server'
     $apolloMeta = $ApolloUri.AbsoluteUri.TrimEnd('/')
     $javaArgs = @(
         "-Dapp.id=$appId",
@@ -305,7 +314,7 @@ function Start-ClusterProcess([string]$App, [string]$NodeId, [string]$LogDir) {
         '-Dzookeeper.clientCnxnSocket=org.apache.zookeeper.ClientCnxnSocketNetty'
     )
     if ($App -eq 'game') {
-        $panelsDir = Join-Path $hostRoot 'gm-console\panels'
+        $panelsDir = Join-Path $hostRoot 'gm-console/panels'
         $javaArgs += "-Dgm.http.panelsDir=$panelsDir"
     }
     $javaArgs += @(
@@ -406,7 +415,7 @@ $expectedPanelList = Resolve-ExpectedPanelFiles $ExpectedPanelFile
 $spawnedProcesses = [System.Collections.Generic.List[object]]::new()
 $pGame = $null
 $pLogin = $null
-$runtimeRoot = Join-Path $hostRoot '.ai-workspace\.runtime\live-acceptance'
+$runtimeRoot = Join-Path $hostRoot '.ai-workspace/.runtime/live-acceptance'
 $runtimeLogDir = Join-Path $runtimeRoot ("run-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 
 try {
@@ -417,6 +426,23 @@ try {
             & mvn -B '-DskipTests' -pl protocol,util,core,game,login -am compile
             if ($LASTEXITCODE -ne 0) {
                 throw "LIVE_ACCEPTANCE_COMPILE_FAILED: mvn compile exited with code $LASTEXITCODE"
+            }
+            $needLibModules = [System.Collections.Generic.List[string]]::new()
+            $libCheckModules = if ($IncludeLogin) { @('game', 'login') } else { @('game') }
+            foreach ($lm in $libCheckModules) {
+                $lmLib = Join-Path $hostRoot "$lm/target/lib"
+                $lmJars = if (Test-Path -LiteralPath $lmLib -PathType Container) { @(Get-ChildItem -LiteralPath $lmLib -Filter '*.jar' -File -ErrorAction SilentlyContinue) } else { @() }
+                if ($lmJars.Count -eq 0) {
+                    $needLibModules.Add($lm)
+                }
+            }
+            if ($needLibModules.Count -gt 0) {
+                $plArg = $needLibModules -join ','
+                Write-Host ">>> [-AutoCompile] 检测到运行时依赖目录缺失/为空 ($plArg)，补齐 dependency:copy-dependencies..." -ForegroundColor Cyan
+                & mvn -B '-DskipTests' -pl $plArg -am dependency:copy-dependencies
+                if ($LASTEXITCODE -ne 0) {
+                    throw "LIVE_ACCEPTANCE_COPY_DEPS_FAILED: mvn dependency:copy-dependencies exited with code $LASTEXITCODE"
+                }
             }
         } finally {
             Pop-Location
