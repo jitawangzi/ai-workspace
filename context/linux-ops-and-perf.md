@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-15 expiresAt:2027-06 anchors:simulationclient/src/main/java/cn/game/simulation/client/ServerTestContext.java,core/src/main/java/cn/game/core/net/pressure/GlobalMessageStatistics.java,run_client.ps1 -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-17 expiresAt:2027-06 anchors:simulationclient/src/main/java/cn/game/simulation/client/ServerTestContext.java,core/src/main/java/cn/game/core/net/pressure/GlobalMessageStatistics.java,run_client.ps1 -->
 # Linux 测试服运维、JDK 25 性能采样与压测指南
 
 本指南面向 AI 与研发人员，定义独立运维仓库 `ops/`（`game-ops.git`）在 Linux `test` 环境上的日常部署、JDK 25 运行时性能画像（JFR / 虚拟线程 / GC）与标准化压测入口。
@@ -124,4 +124,6 @@ pwsh -NoProfile -File ./run_client.ps1 `
     -TestAccount linux_smoke_001
 ```
 
-需要进入完整的「基线压测 → 热点剖析 → 源码优化 → 正确性回归 → 重部署复测 → 保留/回滚决策」自主闭环时，请遵循 [perf-tuning-loop Skill](../skills/perf-tuning-loop/SKILL.md)。
+需要进入完整的「基线压测 → 热点剖析 → 纯Bug/设计取舍分流确认 → 单问题优化 → 正确性回归 → 重部署复测 → 数据实证保留(滚动基线)/回滚」自主闭环时，请严格遵循 [perf-tuning-loop Skill](../skills/perf-tuning-loop/SKILL.md)：
+- **纯 Bug 直修 vs 设计取舍必先确认**：纯实现缺陷/无损等价优化可直接进单问题闭环；凡涉及可观测性（如关闭测试服 `Net` 抓包日志）、实时一致性（如加本地 TTL 缓存）、弱网重放内存、并发邮箱串行边界或持久化策略的设计取舍，**修改前必须先与开发者确认方案**。
+- **一次只改一个问题 + 测试数据实证**：严禁一轮打包混改多个瓶颈；每修改 1 个问题必须单独复测并携带 `-BaselineReport`，用客户端 RT/RPS 与服务端 JFR/探针双端数据证明该单项实际有效（有效则将其升级为下一问题的滚动基线，无实证或退化则立即回滚）。
