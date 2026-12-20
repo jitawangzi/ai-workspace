@@ -1,7 +1,7 @@
 <!-- context-meta owner:jitawangzi reviewedAt:2026-12-17 expiresAt:2027-06 anchors:simulationclient/src/main/java/cn/game/simulation/client/ServerTestContext.java,core/src/main/java/cn/game/core/net/pressure/GlobalMessageStatistics.java,run_client.ps1 -->
 # Linux 测试服运维、JDK 25 性能采样与压测指南
 
-本指南面向 AI 与研发人员，定义独立运维仓库 `ops/`（`game-ops.git`）在 Linux `test` 环境上的日常部署、JDK 25 运行时性能画像（JFR / 虚拟线程 / GC）与标准化压测入口。
+本指南面向 AI 与研发人员，定义独立运维仓库 `ops/`（`game-ops.git`）在 Linux `test` 环境上的日常部署、JDK 25 运行时性能画像（JFR / 虚拟线程 / GC）与标准化压测入口。多环境多节点路由、RO/RW 物理隔离与 AI 安全护栏详见 [ops/AGENTS.md](../../ops/AGENTS.md) 与 [ops/docs/multi-env-and-security-guide.md](../../ops/docs/multi-env-and-security-guide.md)。
 
 > **安全红线（不可逾越）**：
 > 1. **严禁 AI 对生产环境（`prod` / `PRODUCTION`）执行压测、清档、高开销采样或未经人工审批的部署**；AI 自主运维与性能调优闭环**仅限 `test`（或独立压测）环境**。
@@ -32,6 +32,9 @@
 从项目根 `server/` 执行：
 
 ```powershell
+# 0. 查看可用环境与节点（deploy.ps1 已取消 -Env 默认值，所有动作均须显式传 -Env）
+pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Action list-envs
+
 # 1. 环境体检（本地工具链 + Linux 磁盘/中间件/游戏服状态）
 pwsh -NoProfile -File ./ops/deploy/deploy.ps1 -Env test -Action doctor
 
