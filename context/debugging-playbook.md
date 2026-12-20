@@ -20,9 +20,11 @@
 
 | 进程 | 实际日志路径 | 配置文件 | 优先排查场景 |
 |---|---|---|---|
-| **GameServer / CrossServer**（主服） | `${sys:SEVER_PATH}/logs/system/`：`stdout.log`、`system.log`、`net.log`、`warn.log`、`err.log`、`db.log`、`monitor.log`（按天归档在 `logs/system/<YYYY-MM-DD>/`）<br>`${sys:SEVER_PATH}/logs/game/` 与 `${sys:SEVER_PATH_CYLOG}`（业务流水：`money`/`recharge`/`shoptrade`/`activity`/`item`/`task` 等） | `game/src/main/resources/log4j2.xml`<br>`util/.../Log4j2ApolloLoader.java` | 主服启动、协议报错、NPE、SQL/Redis/RPC 异常、配置加载失败、保存/容量告警、业务扣费发奖对账 |
-| **LoginServer**（登录服） | 控制台输出 + 启动目录 `init.log`（Apollo 覆盖时以远端配置为准） | `login/src/main/resources/log4j2.xml` | HTTP 登录、区服列表、账号校验与充值回调入口异常 |
+| **GameServer / CrossServer**（主服） | `${sys:SEVER_PATH}/logs/system/`：`stdout.log`、`system.log`、`net.log`、`warn.log`、`err.log`、`db.log`、`monitor.log`、`app.jsonl`（结构化 JSONL，按天归档在 `logs/system/<YYYY-MM-DD>/`）<br>`${sys:SEVER_PATH}/logs/game/` 与 `${sys:SEVER_PATH_CYLOG}`（业务流水：`money`/`recharge`/`shoptrade`/`activity`/`item`/`task` 等） | `game/src/main/resources/log4j2.xml`<br>`ops/config/servers/{gameserver,crossserver}-log4j2.xml`<br>`util/.../LoggerManager.java` | 主服启动、协议报错、NPE、SQL/Redis/RPC 异常、配置加载失败、保存/容量告警、业务扣费发奖对账 |
+| **LoginServer**（登录服） | `${sys:SEVER_PATH}/logs/system/`：`stdout.log`、`warn.log`、`err.log`、`app.jsonl`（结构化 JSONL） | `login/src/main/resources/log4j2.xml`<br>`ops/config/servers/loginserver-log4j2.xml` | HTTP 登录、区服列表、账号校验与充值回调入口异常 |
 | **simulationclient**（模拟客户端） | `logs/stdout.log`、`logs/err.log`、`logs/warn.log`、`logs/net.log`（按天归档在 `logs/<YYYY-MM-DD>/`） | `simulationclient/log4j2.xml` | 模拟客户端协议场景脚本执行、压测与客户端侧断言失败 |
+
+> **分布式结构化日志与 MCP 排查入口**：`GameServer`、`CrossServer`、`LoginServer` 统一通过 `LoggerManager` + 本地 `log4j2.xml` 输出包含 `env`、`service`、`node_id`、`server_id`、`player_id`、`account_id`、`trace_id`、`msg_id`、`msg_name`、`err_class`、`stack` 的扁平 `app.jsonl`。测试服（`128`）由独立 Vector 采集（`deploy.ps1 -Env test -Action vector-start|stop|status`）汇聚至日志服（`130` VictoriaLogs `:9428`），AI 排查优先调用通用只读 MCP Server（`ops/log-mcp/server.py`）的 `get_player_timeline`、`get_trace_detail`、`search_by_code_anchor`、`aggregate_errors`、`locate_player_nodes`。
 
 ---
 
