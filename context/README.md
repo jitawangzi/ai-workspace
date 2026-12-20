@@ -15,7 +15,7 @@
 
 | 文档 | 内容 |
 |---|---|
-| [project-summary.md](project-summary.md) | 工程全景、七模块与外部目录、JDK 21、虚拟线程与保存模型 |
+| [project-summary.md](project-summary.md) | 工程全景、七模块与外部目录、JDK 25、虚拟线程与保存模型 |
 | [coding-style.md](coding-style.md) | 继承 L2 [coding-style-base.md](../../.ai-stack/rules/coding-style-base.md) + 本服 API、日志、异常与持久适配 |
 | [business-logic-pattern.md](business-logic-pattern.md) | 继承 L2 [architecture-principles.md](../../.ai-stack/rules/architecture-principles.md) + 本服模块与专题路由 |
 | [project-tooling.md](project-tooling.md) | Maven 编译、验证 Profile、T1–T4 存量验收资产同步、多 Agent 审核约定与多仓 Git 归属 |

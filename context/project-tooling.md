@@ -5,7 +5,7 @@
 
 ## 1. 工具链与编译
 
-项目根 `pom.xml` 声明七个 Maven 模块（`hotupdate-agent`/`util`/`protocol`/`core`/`game`/`login`/`simulationclient`，其中 `CrossServer` 位于 `game` 模块内），Java release 为 21，流程脚本使用 PowerShell 7 (`pwsh`)。
+项目根 `pom.xml` 声明七个 Maven 模块（`hotupdate-agent`/`util`/`protocol`/`core`/`game`/`login`/`simulationclient`，其中 `CrossServer` 位于 `game` 模块内），Java release 为 25，流程脚本使用 PowerShell 7 (`pwsh`)。
 
 ```powershell
 mvn -B '-DskipTests' compile

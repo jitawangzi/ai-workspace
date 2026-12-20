@@ -54,7 +54,7 @@ git -C .ai-workspace diff --cached
 
 ## 在新机器恢复完整工作区
 
-1. 克隆宿主 `server.git` 与独立 `protocol.git`，核对本机 JDK 21、Maven、PowerShell 7 与可选外部兄弟目录 `../configs`、`../dic_generate`。
+1. 克隆宿主 `server.git` 与独立 `protocol.git`，核对本机 JDK 25、Maven、PowerShell 7 与可选外部兄弟目录 `../configs`、`../dic_generate`。
 2. 克隆独立仓 `ai-workspace.git` 到 `.ai-workspace/`、克隆 `game_specs.git` 到 `.ai-specs/`。
 3. 在宿主根执行一次 `pwsh -NoProfile -File ./ai-sop.ps1 Install`（一步自动初始化 `.ai-sop/` 子模块、按 `tools/ai-sop/ai-stack.lock.json` 恢复锁定版本 `.ai-stack/`、生成完整 `L1 → L2 → L3` 投影，并运行 `Verify` 与 `Doctor` 自检；若不慎先跑了 `Install` 才克隆 `.ai-workspace`，补跑一次 `./ai-sop.ps1 Update` 即可补齐 L3 Skill 投影）。
 4. 按需运行 `pwsh -NoProfile -File ./ai-sop.ps1 Check` 与 `workspace-contract` 校验；客户端 Hook 按引擎 `HARNESS_ADAPTERS` 文档启用。

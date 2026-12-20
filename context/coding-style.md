@@ -44,7 +44,7 @@
 
 ## 5. 线程、分层与持久化
 
-- 本项目采用 **JDK 21**、**Maven**、**Handler / Module / Helper** 与 **Protobuf**；详细入口见 [ai-coding.md](ai-coding.md)。
+- 本项目采用 **JDK 25**、**Maven**、**Handler / Module / Helper** 与 **Protobuf**；详细入口见 [ai-coding.md](ai-coding.md)。
 - **单玩家虚拟线程队列**：玩家对象只在所属队列修改；Handler / Manager 单例不保存请求级可变状态。异步操作使用 `AsyncUtils.await(...)`（`RFuture`/JDK `CompletionStage` 先经 `AsyncUtils.toVertxFuture(...)` 适配）；外部回调先回投玩家队列。串行玩家队列不自动保证跨玩家或跨节点业务原子性。
 - **双轨持久化契约**：常规 `BasePlayerModule` 由框架**定时全量保存**；声明 `alwaysStoreDataInStandaloneTable()` 的独立表走 `DbEntity` 显式写入契约。确认保存完成后再做冷重载断言（如 `CborSnappyUtil.decompress(...)` / `flushAndColdReload(...)`），不能把读取同一内存对象当作落库验证。
 - **错误码规范**：通用错误码先检查 `ErrorMsgEnum` 是否精确匹配；不同失败原因必须可辨识，不照搬其他项目的数值码或 JSON 失败响应格式。
