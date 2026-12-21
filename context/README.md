@@ -18,8 +18,8 @@
 | [project-summary.md](project-summary.md) | 工程全景、七模块与外部目录、JDK 25、虚拟线程与保存模型 |
 | [coding-style.md](coding-style.md) | 继承 L2 [coding-style-base.md](../../.ai-stack/rules/coding-style-base.md) + 本服 API、日志、异常与持久适配 |
 | [business-logic-pattern.md](business-logic-pattern.md) | 继承 L2 [architecture-principles.md](../../.ai-stack/rules/architecture-principles.md) + 本服模块与专题路由 |
-| [project-tooling.md](project-tooling.md) | Maven 编译、验证 Profile、T1–T4 存量验收资产同步、多 Agent 审核约定与多仓 Git 归属 |
-| [project-policy.json](project-policy.json) | 本服生产路径保护、私有高危触发器与 `vcsDeliveryPolicy` 交付策略 |
+| [project-tooling.md](project-tooling.md) | Maven 编译、验证 Profile、T1–T4 存量验收资产同步、多 Agent 审核约定与多仓 Git 归属（含 `auto-push` 交付防漏清单） |
+| [project-policy.json](project-policy.json) | 本服生产路径保护、私有高危触发器与 `vcsDeliveryPolicy` 交付策略（当前 `auto-push`，须在 `Task Complete` 后自动分仓 `commit`/`push`） |
 
 ## 二、按任务意图路由（按需加载：先命中再读，避免盲搜源码）
 

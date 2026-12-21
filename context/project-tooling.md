@@ -91,6 +91,9 @@ mvn -B '-DskipTests' test-compile
 | `.ai-specs/`（动态规格层） | `game_specs.git`（独立仓库） | 根目录平铺、外层 `.gitignore` 隔离；仅存放本服功能设计与任务，见 [.ai-specs/README.md](../../.ai-specs/README.md)；`vcsDeliveryPolicy.aiSpecs = "auto-push"` |
 | `ops/`（Linux 运维与压测工具链） | `game-ops.git`（独立仓库） | 外层 `.gitignore` 忽略 `/ops/`；存放 Linux `bin/`、`config/`（含 JDK 25 `profile.sh`）与 Windows `deploy/deploy.ps1`、`run-loadtest.ps1`，经 `sync-ops` 同步至 Linux `/server/ops`，见 [linux-ops-and-perf.md](linux-ops-and-perf.md) |
 
+- **VCS 交付防漏铁律（强制执行）**：
+  1. **严守有效策略，禁止用通用保守习惯覆盖**：进入任何修改任务前必须先核对 [project-policy.json](project-policy.json) 的有效 `vcsDeliveryPolicy`（本服当前 `hostCode` / `aiWorkspace` / `aiSpecs` 均为 `auto-push`，`ops/` 同按独立 `game-ops.git` 归属同步）。只要有效策略为 `auto-push` 或 `local-commit-only`，**严禁**以“默认留本地等人工再确认”或“用户未显式说 commit/push”跳过交付；提交时必须逐仓核对 `git status`，仅暂存本次任务改动文件，保留用户原有未暂存修改，严禁 `svn commit`。
+  2. **将分仓交付显式写入步骤清单末步（注意 Guard 顺序）**：制定任务步骤清单（checklist）时，只要有效策略为 `auto-push` 或 `local-commit-only`，**必须将“核对各仓分支并按归属分仓 `commit` / `push`”显式列入收尾步骤**；因 `Task Complete` 释放会话后 PreToolUse Guard 会拦截非只读 shell 命令，代码/运维/工作区仓库须在**全部验证通过后、`Task Complete` 之前**（仍处于 ACTIVE 会话内）完成 `commit` / `push`，未完成对应仓库交付前不得宣告任务收尾。
 - `.ai-workspace/` 与 `.ai-specs/` 各自提供 `commit.cmd` / `pull.cmd`（前者只提交已手动暂存文件并 push，不执行 `git add .`；后者要求工作树干净且只做 fast-forward）。
 - 保留 `.artifacts/` 输入证据与任务记录；本机 Session/Grant/owner、日志与 `.runtime/` 不作为可迁移权限。
 - 跨任务发现保存在 `.ai-specs/features/<Feature>/findings/<编号>.json`，修改前按范围核对未关闭项；通用规则见 `.ai-sop/docs/REVIEW_AND_FINDINGS.md`。
