@@ -1,0 +1,10 @@
+[
+  "cn.game.games.core.guard.arch.ArchitectureGuardSuiteTest#testFiveStaticRulesBaselineRatchetAndFailClosed",
+  "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testMailboxScopeDynamicAttachLambdaWeavingAndExemptions",
+  "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testDualDomainPersistenceClosureFrozenWhitelistAndStandaloneMapper",
+  "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testRewardLedgerConservationPushDeductionErrorPushAndReplay",
+  "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testArchitectureInvariantErrorNeverSwallowedAcrossAllFiveBoundaries",
+  "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testProductionAndPressureShortCircuitAndPutfieldHardBlock",
+  "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testLegacyProtocolCharacterizationBypassQueryAndColdReload",
+  "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testRegisteredAcceptanceSuitesUnderFailFast"
+]

@@ -111,6 +111,27 @@
       ],
       "timeoutSeconds": 300
     },
+    "arch-guard": {
+      "kind": "test",
+      "batch": "arch-guard",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-File",
+        "./.ai-workspace/scripts/run-arch-guard.ps1"
+      ],
+      "caseIds": [
+        "TC-AGP-01",
+        "TC-AGP-02",
+        "TC-AGP-03",
+        "TC-AGP-04",
+        "TC-AGP-05",
+        "TC-AGP-06",
+        "TC-AGP-07",
+        "TC-AGP-08"
+      ],
+      "timeoutSeconds": 1800
+    },
     "state-integrity": {
       "kind": "test",
       "batch": "state-integrity",
