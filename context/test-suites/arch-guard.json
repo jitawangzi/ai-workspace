@@ -8,5 +8,7 @@
   "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testProductionAndPressureShortCircuitAndPutfieldHardBlock",
   "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testLegacyProtocolCharacterizationBypassQueryAndColdReload",
   "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testRegisteredAcceptanceSuitesUnderFailFast",
-  "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testAuditRound1FixesSnapshotExemptCborEnvNestedClassAndLazyModule"
+  "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testAuditRound1FixesSnapshotExemptCborEnvNestedClassAndLazyModule",
+  "cn.game.games.core.guard.arch.ArchitectureGuardSuiteTest#testRound11And12ScannerRegressions",
+  "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testRound11And12RuntimeRegressions"
 ]
