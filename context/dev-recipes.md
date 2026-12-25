@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 anchors:game/src/main/java/cn/game/games/net/game/handler/GameBaseHandler.java,game/src/main/java/cn/game/games/cache/base/DbEntity.java,login/src/main/java/cn/game/login/net/clientpacket/vertx/VertxRouterConfig.java,core/src/main/java/cn/game/core/cache/CacheType.java -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-25 expiresAt:2027-06 anchors:game/src/main/java/cn/game/games/net/game/handler/GameBaseHandler.java,game/src/main/java/cn/game/games/cache/base/DbEntity.java,login/src/main/java/cn/game/login/net/clientpacket/vertx/VertxRouterConfig.java,core/src/main/java/cn/game/core/cache/CacheType.java -->
 # 高频开发实战配方 (Dev Recipes)
 
 > **定位**：补齐常规编码规范之外的端到端“照着做即可编译闭环”实操配方，涵盖：**新增常规功能最小闭环**、**独立表 `DbEntity` 持久化**、**`LoginServer` HTTP 路由**、**`RedisUtil`/`LockUtil`/`CacheType`** 与 **GM Web 控制台自定义面板**。所有类名与签名均已按当前源码核实。
@@ -65,7 +65,13 @@
            return SampleRecordMapper.class;
        }
 
-       /** 可选：写入前在玩家线程把内存结构序列化到表字段，避免在 Worker 线程读并发集合。 */
+       /** 返回实体归属 ID（如 playerId / guildId / activityUid），使 DAO 异步写按实体路由至严格 FIFO 有序写通道。 */
+       @Override
+       public long ownerId() {
+           return playerId;
+       }
+
+       /** 可选：写入前在玩家线程把内存结构序列化到表字段，避免在异步写线程读可变集合。 */
        @Override
        public void beforeSave() {
            // this.payloadJson = JsonUtil.toJsonString(this.cachedPayload);
@@ -113,7 +119,7 @@
 4. **关键避坑点**：
    - `alwaysStoreDataInStandaloneTable()=true` **不会自动忽略字段序列化**，独立表集合必须手动加 `@JsonIgnore`（或 `transient`），否则会双写进 `PlayerData.modules`！
    - 若某字段（如 `MailModule.globalMailId` 标量游标）仍希望留在玩家聚合 JSON 中，不要标 `@JsonIgnore`，但要明确区分两套保存时机。
-   - `record.insert()` / `update()` / `delete()` 返回异步 `io.vertx.core.Future`，关键资产/前置依赖必须 `AsyncUtils.await(...)` 或纳入返回 Future 链，不能假设调用完就已落库；多条 `DAO.executeDbTaskList(...)` 顺序执行但**不自动开启统一数据库事务**。
+   - `record.insert()` / `update()` / `delete()` 及 `DAO.execute(ownerId, ...)` 底层按 `ownerId()`（未覆写时回退检查零参 `getPlayerId()`）路由到该实体的**严格 FIFO 有序异步虚拟线程写通道**并受可重入并发信号量限流，同一实体的 `insert -> update -> delete` 天然保序且仍返回 `io.vertx.core.Future`：日常高频协议可直接忽略返回值以保持低延迟；强确认卡点（创角/唯一索引写入直接 `AsyncUtils.await(...)` 或 `DAO.executeSync(...)`，下线/跨服迁出并行等待 `Future.all(saveClientCache(playerId), DAO.flushAsync(playerId))`，停服执行 `DAO.flushAll(...)`）在虚拟线程内确切等待落盘。多条 `DAO.executeDbTaskList(...)` / `executeDbTaskListSync(...)` 顺序执行但**不自动开启统一数据库事务**。
 
 ---
 

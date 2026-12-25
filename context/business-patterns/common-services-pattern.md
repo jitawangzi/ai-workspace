@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 anchors:game/src/main/java/cn/game/games/net/game/helper/MailHelper.java,game/src/main/java/cn/game/games/net/game/module/rank/RankService.java,game/src/main/java/cn/game/games/net/game/module/player/VarModule.java,game/src/main/java/cn/game/games/net/game/module/player/CountingModule.java,game/src/main/java/cn/game/games/net/game/module/player/pointreward/PointRewardModule.java,game/src/main/java/cn/game/games/net/game/module/func/FuncModule.java,game/src/main/java/cn/game/games/net/game/module/develop/AttrModule.java -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-25 expiresAt:2027-06 anchors:game/src/main/java/cn/game/games/net/game/helper/MailHelper.java,game/src/main/java/cn/game/games/net/game/module/rank/RankService.java,game/src/main/java/cn/game/games/net/game/module/player/VarModule.java,game/src/main/java/cn/game/games/net/game/module/player/CountingModule.java,game/src/main/java/cn/game/games/net/game/module/player/pointreward/PointRewardModule.java,game/src/main/java/cn/game/games/net/game/module/func/FuncModule.java,game/src/main/java/cn/game/games/net/game/module/develop/AttrModule.java -->
 # 高频公共服务速查配方 (Common Services Playbook)
 
 > **定位**：汇总业务开发最常跨模块复用的 7 个基础服务（邮件、排行榜、通用变量、累计统计、积分宝箱、功能开启、属性与词条），避免 AI 反复搜代码或重复造轮子。
@@ -7,36 +7,38 @@
 
 ## 1. 邮件发送（`MailHelper`）
 
-- **唯一入口**：[MailHelper.java](../../../game/src/main/java/cn/game/games/net/game/helper/MailHelper.java)（底层经 `ServerHelper.getRemoteInterfaceProxy(..., DistributedObjectType.PLAYER, receiverId)` 路由至目标玩家所在 `GameServer`，同时支持在线与离线玩家）。
+- **唯一入口**：[MailHelper.java](../../../game/src/main/java/cn/game/games/net/game/helper/MailHelper.java)（底层经 `ServerHelper.getPlayerNodeProxy(receiverId)` 以无实体阻塞模式 `rpcObjectId=0` 路由至目标玩家所在 `GameServer`，目标节点对在线玩家通过 `PlayerWriteGuard.runOrSubmitAsync` 异步入箱、离线玩家直接按 `receiverId` 投递 `DAO.insert(mail)` 有序写通道，既支持在线/离线统一投递，又打破 `Player A <-> Player B` 跨玩家同步邮箱互锁）。
 - **高频调用**：
   ```java
-  // 1. 纯配置模板邮件（标题/正文/附件均读 Mail.xlsx）
-  MailHelper.sendMail(playerId, mailId, true);
+  // 纯配置模板邮件（标题/正文/附件均读 Mail.xlsx），同步返回是否成功受理投递
+  boolean ok1 = MailHelper.sendMail(playerId, mailId, true);
 
-  // 2. 配置模板 + 正文占位符参数
-  MailHelper.sendMail(playerId, mailId, true, arg1, arg2);
+  // 配置模板 + 正文占位符参数
+  boolean ok2 = MailHelper.sendMail(playerId, mailId, true, arg1, arg2);
 
-  // 3. 配置模板 + 动态附件列表（List<Goods>）
-  MailHelper.sendMail(playerId, mailId, goodsList, true);
+  // 配置模板 + 动态附件列表（List<Goods>）
+  boolean ok3 = MailHelper.sendMail(playerId, mailId, goodsList, true);
   ```
 - **隐性约束**：
-  - `mailId == 0` 直接返回 failed `Future`；
-  - 返回值为异步 `io.vertx.core.Future<Object>`（失败自动记 `error` 日志），**发邮件不等于已落库**；若涉及跨服结算/补偿发奖，须做幂等防重并在必要时 `AsyncUtils.await(...)`（注意跨服 `CrossActivityBase` 邮箱内严禁同步阻塞 `await` 回 `GameServer`，参考 [CrossMineMailSender.java](../../../game/src/main/java/cn/game/games/net/cross/activity/impl/CrossMineMailSender.java) 异步发送与保留补偿态）。
+  - `mailId == 0` 直接返回 `false`；
+  - `MailHelper.sendMail(...)` 同步返回 `boolean` 表示目标节点已受理投递（失败自动记 `error` 日志），实际独立表写入进入接收方 `receiverId` 的 `DAO` 有序异步写队列（下线/迁出/停服由 `DAO.flushAsync(receiverId)` / `DAO.flushAll(...)` 兜底排空）；跨服 `CrossActivityBase` 结算批量发奖仍应保持幂等防重与补偿态设计（参考 [CrossMineMailSender.java](../../../game/src/main/java/cn/game/games/net/cross/activity/impl/CrossMineMailSender.java)）。
 
 ---
 
-## 2. 排行榜上报与查询（`RankService`）
+## 2. 排行榜上报与查询（`RankService` / `RankHelper`）
 
-- **唯一入口**：`RankService.getInstance()`（[RankService.java](../../../game/src/main/java/cn/game/games/net/game/module/rank/RankService.java)），Redis Key 统一走 `CacheType.SET_RANK.key("{" + serverId + "}", type.name())`。
-- **高频调用**：
+- **唯一入口**：`RankService.getInstance()`（[RankService.java](../../../game/src/main/java/cn/game/games/net/game/module/rank/RankService.java)）与展示组装门面 `RankHelper`（[RankHelper.java](../../../game/src/main/java/cn/game/games/net/game/module/rank/RankHelper.java)），Redis Key 统一走 `CacheType.SET_RANK.key("{" + serverId + "}", type.name())`。
+- **高频调用（虚拟线程业务优先走同步 API）**：
   ```java
   // 覆盖设置主分数（自动附带“达成越早排名越靠前”的时间小数权重）
   RankService.getInstance().setScore(serverId, RankType.XXX, playerId, score);
-  CompletionStage<Boolean> f = RankService.getInstance().setScoreAsync(serverId, RankType.XXX, playerId, score);
 
   // 增量加减分数（正数加、负数减）
   RankService.getInstance().updateScore(serverId, RankType.XXX, playerId, delta);
-  RankService.getInstance().updateScoreAsync(serverId, RankType.XXX, playerId, delta);
+
+  // 同步分页查询与玩家榜单展示组装
+  RankInfo rankInfo = RankHelper.getRankInfo(player, RankType.XXX, page, pageSize);
+  List<PlayerRankInfo> topPlayers = RankHelper.getRankPagePlayerInfos(serverId, RankType.XXX, 1, 3);
   ```
 - **隐性约束与雷区**：
   - **安全分数上限 `20,000,000`**：合成 `double` 分数公式为 `primaryScore + timeDelta * 5.0E-9`，主分数超过 2000 万会触发 warn 且因 IEEE 754 `double` 精度限制丢失同分时间排序；

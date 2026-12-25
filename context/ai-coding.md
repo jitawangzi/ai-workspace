@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-08 expiresAt:2027-06 anchors:game/src/main/java/cn/game/games/net/game/handler/GameBaseHandler.java,game/src/main/java/cn/game/games/net/game/helper/PlayerHelper.java,game/src/main/java/cn/game/games/net/game/helper/ServerHelper.java,core/src/main/java/cn/game/core/util/AsyncUtils.java,util/src/main/java/cn/game/util/DateUtil.java -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-25 expiresAt:2027-06 anchors:game/src/main/java/cn/game/games/net/game/handler/GameBaseHandler.java,game/src/main/java/cn/game/games/net/game/helper/PlayerHelper.java,game/src/main/java/cn/game/games/net/game/helper/ServerHelper.java,core/src/main/java/cn/game/core/util/AsyncUtils.java,util/src/main/java/cn/game/util/DateUtil.java -->
 > 迁移说明：保留本服完整的架构、API、事件、GM、物品与条件知识。旧示例仅说明调用形态；新增代码的通用编码/架构/缺陷红线继承第 2 层 `.ai-stack/rules/`，本服适配遵循 [coding-style.md](coding-style.md) 与 [defect-checkpoints.md](defect-checkpoints.md)，任务流程遵循根 AGENTS.md。API 签名以当前源码为准。
 
 # ai-coding.md
@@ -473,12 +473,12 @@ DateUtil.nextDayStartTime(1);    // 次日 00:00 毫秒时间戳
 
 跨服共享状态（如公会 `Guild`、跨服活动 `CrossActivity`、跨服匹配等）驻留在 `CrossServer` 节点，分布式对象类型由 `DistributedObjectType` 定义（`PLAYER`、`GUILD`、`CROSS_ACTIVITY`），并发模型同样按对象 ID（如 `guildId` / `activityUid`）串行执行：
 - 在 `GameServer` 中严禁直接访问跨服本地内存单例（如 `GuildService.getInstance()` / `GuildManager` / `CrossActivityServiceImpl.getInstance()`）；
-- 所有跨服读写统一通过 `ServerHelper` 提供的远程 RPC 代理入口，配合 `AsyncUtils.await(...)`（针对返回 `Future` 的异步接口）调用：
+- 常规业务级跨服 RPC（`GuildServiceInterface`、`CrossServerInterface`、`GameServerInterface` 业务方法、`RemoteGameServerInterface`、`RemoteLoginServerInterface`）与本地二级缓存（`SimpleCacheManager`、`GameCacheService`、`RedisLocalCache`）在 JDK 25 虚拟线程下已**全面统一为纯同步签名**，业务直接按同步方法调用即可；仅全服并发扇出类运维/热更接口（返回 `Future`）保留 `AsyncUtils.await(...)` / `Future.all(...)` 聚合：
   - 公会代理：`ServerHelper.getGuildProxy(guildId)`
   - 跨服活动定向代理（路由缺失快速失败）：`ServerHelper.getCrossActivityProxy(activityUid)`
   - 跨服活动负载均衡代理（仅供创建分派）：`ServerHelper.getCrossActivityBalanceProxy()`
   - 跨服广播/遍历节点：`ServerHelper.getAllServerInterface(ServerType.Cross, XxxInterface.class)`
-  - 跨服玩家代理：`ServerHelper.getPlayerProxy(playerId)`、登录服代理：`ServerHelper.getRemoteLoginInterfaceProxy()`
+  - 跨服玩家代理：`ServerHelper.getPlayerProxy(playerId)`（单向跨玩家投递防 `Player A <-> Player B` 邮箱互锁请用 `ServerHelper.getPlayerNodeProxy(playerId)` + 目标节点 `PlayerWriteGuard.runOrSubmitAsync`）、登录服代理：`ServerHelper.getRemoteLoginInterfaceProxy()`
 
 完整 27 个 Game 业务模块、5 个 Cross 子系统与 Login 模块归属地图见 [module-map.md](module-map.md)；独立表（`DbEntity`）、`LoginServer`、`RedisUtil`/`LockUtil` 与最小闭环开发模板见 [dev-recipes.md](dev-recipes.md)。
 
