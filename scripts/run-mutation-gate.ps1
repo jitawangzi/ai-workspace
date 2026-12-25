@@ -1,0 +1,125 @@
+﻿#Requires -Version 7.0
+<#
+.SYNOPSIS
+    SOP 变异反证门禁与净室 AST 隔离验证入口（支持平台自检模式与业务功能靶向反证模式）。
+.DESCRIPTION
+    1. 无参默认模式（SOP Profile `mutation-gate`）：先全量编译生产代码，再运行 `MutationGatePlatformTest` 并逐方法核对 `test-suites/mutation-gate.json`；
+    2. 业务靶向模式（传 `-Feature <FeatureName>` 或 `-TargetClasses ...`）：解析 `06_design_contract.md` 中的 `<!-- mutation-target: {...} -->`
+       （或显式命令行覆写参数），校验三张可执行结构化契约表，驱动 `DynamicMutationTargetTest#runConfiguredMutationGate` 对目标业务类实施同进程内存热变异门禁。
+#>
+[CmdletBinding()]
+param(
+    [string]$Feature = '',
+    [string]$TargetClasses = '',
+    [string]$TestClasses = '',
+    [string]$AcceptanceModuleIds = '',
+    [ValidateSet('CONTRACT', 'MATRIX_SCAN', 'ALL')]
+    [string]$AcceptanceMode = 'CONTRACT',
+    [string]$TargetMethods = '',
+    [string]$CleanRoomTestFiles = '',
+    [double]$MinMutationScore = 0.0,
+    [int]$MaxMutantsPerClass = 0,
+    [string]$ReportPath = '',
+    [switch]$AllowCriticalSurvivors
+)
+
+$ErrorActionPreference = 'Stop'
+$aiRoot = Split-Path -Parent $PSScriptRoot
+$hostRoot = Split-Path -Parent $aiRoot
+
+Push-Location $hostRoot
+try {
+    Write-Host '[mutation-gate] 执行全工程生产代码编译...'
+    & mvn -B '-DskipTests' compile
+    if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+    }
+
+    $isTargetedMode = (-not [string]::IsNullOrWhiteSpace($Feature)) -or (-not [string]::IsNullOrWhiteSpace($TargetClasses))
+    if (-not $isTargetedMode) {
+        & pwsh -NoProfile -File './.ai-stack/scripts/run-jvm-tests.ps1' `
+            -Project 'game' `
+            -Test 'MutationGatePlatformTest' `
+            -ExpectedTestsFile './.ai-workspace/context/test-suites/mutation-gate.json'
+        exit $LASTEXITCODE
+    }
+
+    $effTargets = $TargetClasses
+    $effTests = $TestClasses
+    $effModuleIds = $AcceptanceModuleIds
+    $effMinScore = if ($MinMutationScore -gt 0.0) { $MinMutationScore } else { 0.80 }
+    $effZeroCritical = (-not $AllowCriticalSurvivors.IsPresent)
+
+    if (-not [string]::IsNullOrWhiteSpace($Feature)) {
+        $contractPath = Join-Path $hostRoot ".ai-specs/features/$Feature/06_design_contract.md"
+        & pwsh -NoProfile -File './.ai-workspace/scripts/check-design-contract.ps1' `
+            -ContractPath $contractPath `
+            -StrictStructuredTables
+        if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
+        $raw = [IO.File]::ReadAllText($contractPath, [Text.Encoding]::UTF8)
+        $m = [regex]::Match($raw, '<!--\s*mutation-target:\s*(\{[^\r\n]*\})\s*-->')
+        if (-not $m.Success -and [string]::IsNullOrWhiteSpace($effTargets)) {
+            throw "MUTATION_TARGET_MISSING: No <!-- mutation-target: {...} --> declared in $contractPath and -TargetClasses not provided"
+        }
+        if ($m.Success) {
+            $parsed = $m.Groups[1].Value | ConvertFrom-Json -ErrorAction Stop
+            if ([string]::IsNullOrWhiteSpace($effTargets) -and $null -ne $parsed.targetClasses) {
+                $effTargets = ($parsed.targetClasses -join ',')
+            }
+            if ([string]::IsNullOrWhiteSpace($effTests) -and $null -ne $parsed.testClasses) {
+                $effTests = ($parsed.testClasses -join ',')
+            }
+            if ([string]::IsNullOrWhiteSpace($effModuleIds) -and $null -ne $parsed.PSObject.Properties['acceptanceModuleIds'] -and $null -ne $parsed.acceptanceModuleIds) {
+                $effModuleIds = ($parsed.acceptanceModuleIds -join ',')
+            }
+            if ($MinMutationScore -le 0.0 -and $null -ne $parsed.PSObject.Properties['minMutationScore']) {
+                $effMinScore = [double]$parsed.minMutationScore
+            }
+            if (-not $AllowCriticalSurvivors.IsPresent -and $null -ne $parsed.PSObject.Properties['enforceZeroCriticalSurvivors']) {
+                $effZeroCritical = [bool]$parsed.enforceZeroCriticalSurvivors
+            }
+        }
+    }
+
+    $envKeys = @(
+        'AI_MUTATION_GATE_TARGET_CLASSES',
+        'AI_MUTATION_GATE_TEST_CLASSES',
+        'AI_MUTATION_GATE_ACCEPTANCE_MODULES',
+        'AI_MUTATION_GATE_ACCEPTANCE_MODE',
+        'AI_MUTATION_GATE_MIN_SCORE',
+        'AI_MUTATION_GATE_ENFORCE_ZERO_CRITICAL',
+        'AI_MUTATION_GATE_TARGET_METHODS',
+        'AI_MUTATION_GATE_CLEAN_ROOM_FILES',
+        'AI_MUTATION_GATE_MAX_MUTANTS_PER_CLASS',
+        'AI_MUTATION_GATE_REPORT_PATH'
+    )
+    try {
+        $env:AI_MUTATION_GATE_TARGET_CLASSES = $effTargets
+        $env:AI_MUTATION_GATE_TEST_CLASSES = $effTests
+        $env:AI_MUTATION_GATE_ACCEPTANCE_MODULES = $effModuleIds
+        $env:AI_MUTATION_GATE_ACCEPTANCE_MODE = $AcceptanceMode
+        $env:AI_MUTATION_GATE_MIN_SCORE = $effMinScore.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+        $env:AI_MUTATION_GATE_ENFORCE_ZERO_CRITICAL = $effZeroCritical.ToString().ToLowerInvariant()
+        $env:AI_MUTATION_GATE_TARGET_METHODS = $TargetMethods
+        $env:AI_MUTATION_GATE_CLEAN_ROOM_FILES = $CleanRoomTestFiles
+        if ($MaxMutantsPerClass -gt 0) {
+            $env:AI_MUTATION_GATE_MAX_MUTANTS_PER_CLASS = [string]$MaxMutantsPerClass
+        }
+        if (-not [string]::IsNullOrWhiteSpace($ReportPath)) {
+            $env:AI_MUTATION_GATE_REPORT_PATH = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReportPath)
+        }
+
+        & pwsh -NoProfile -File './.ai-stack/scripts/run-jvm-tests.ps1' `
+            -Project 'game' `
+            -Test 'DynamicMutationTargetTest#runConfiguredMutationGate'
+        exit $LASTEXITCODE
+    } finally {
+        foreach ($ek in $envKeys) {
+            Remove-Item -Path ("Env:\" + $ek) -ErrorAction SilentlyContinue
+        }
+    }
+} finally {
+    Pop-Location
+}

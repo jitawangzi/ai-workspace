@@ -71,7 +71,7 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
      ```powershell
      & ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch module-acceptance-<moduleKey> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-stack/scripts/run-jvm-tests.ps1','-Project','game','-Test','<Feature>ModuleAcceptanceTest') -TimeoutSeconds 1800
      ```
-   - 执行真服集群全量扫描：
+   - 执行真服集群全量扫描（若 `06_design_contract.md` 已声明 `<!-- mutation-target: {...} -->`，在进入真服扫描前同步执行 `& ./ai-sop.ps1 Task -Operation Run ... -Kind test -Batch mutation-gate-<moduleKey> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-mutation-gate.ps1','-Feature','<Feature>') -TimeoutSeconds 1800`，确保双盲契约测试与双轨套件已 100% 杀死全部高危扣费/发奖/守卫/持久化变异体，详见 [clean-room-test-generator](../clean-room-test-generator/SKILL.md)）：
      - **原生 `T4`（推荐无参命名 Profile，防绕过门禁）**：确认 `06_design_contract.md` 已包含单行 `<!-- acceptance-target: {"moduleIds":["0x.."],"expectedPanelFiles":["<panel-id>.html"],"includeLogin":false} -->`，直接运行命名 Profile：
        ```powershell
        pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile live-acceptance

@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
     只读检查工作区脚本/配置或迁移契约（先委托 L1 check-workspace-base.ps1 执行通用基线，再叠加本服私有契约检查），不替代 Java 编译与业务测试。
@@ -73,6 +73,7 @@ if ($Mode -eq 'Syntax') {
     Assert-Contract (Test-Path -LiteralPath $stackRoot -PathType Container) 'Missing flat root .ai-stack directory'
     Assert-Contract (Test-Path -LiteralPath (Join-Path $hostRoot 'protocol') -PathType Container) 'Missing independent protocol/ repository directory (clone protocol.git into host root per .ai-workspace/README.md before running Check)'
     Assert-Contract (Test-Path -LiteralPath (Join-Path $aiRoot 'templates/gm-panel-starter.html.txt') -PathType Leaf) 'Missing GM panel starter template: templates/gm-panel-starter.html.txt'
+    Assert-Contract (Test-Path -LiteralPath (Join-Path $aiRoot 'templates/design-contract-starter.md') -PathType Leaf) 'Missing executable design contract starter template: templates/design-contract-starter.md'
     foreach ($relative in @('project-summary.md', 'coding-style.md', 'business-logic-pattern.md', 'project-tooling.md', 'defect-checkpoints.md', 'logic-audit-game-server.md', 'ai-coding.md', 'client-test.md', 'config-rules.md', 'proto-rules.md', 'business-patterns/condition-system.md', 'project-policy.json')) {
         Assert-Contract (Test-Path -LiteralPath (Join-Path $aiRoot "context/$relative") -PathType Leaf) "Host context asset missing: $relative"
     }
@@ -330,6 +331,12 @@ if ($Mode -eq 'Syntax') {
             }
         }
     }
+
+    # 6b. 校验全部 06_design_contract.md 中已声明的 <!-- mutation-target: {...} --> 与对应三张可执行结构化契约表
+    $designContractCheckScript = Join-Path $aiRoot 'scripts/check-design-contract.ps1'
+    Assert-Contract (Test-Path -LiteralPath $designContractCheckScript -PathType Leaf) "Missing design contract checker: $designContractCheckScript"
+    & pwsh -NoProfile -File $designContractCheckScript
+    Assert-Contract ($LASTEXITCODE -eq 0) "check-design-contract.ps1 failed with exit code $LASTEXITCODE"
 
     # 7. 独立仓库同步脚本入口
     foreach ($repo in @($aiRoot, $specsRoot)) {

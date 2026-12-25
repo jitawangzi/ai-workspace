@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-11 expiresAt:2027-06 anchors:pom.xml,gm-console/panels/shop.html,game/src/main/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptanceEngine.java,game/src/test/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptancePlatformTest.java -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-25 expiresAt:2027-06 anchors:pom.xml,gm-console/panels/shop.html,game/src/main/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptanceEngine.java,game/src/test/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptancePlatformTest.java -->
 # 项目工具与仓库边界
 
 > 底层测试夹具、打包/增量复审导出参数、失败现场清理及历史性能测量细节已拆分至按需文档 [tooling-reference.md](tooling-reference.md)。
@@ -43,6 +43,7 @@ mvn -B '-DskipTests' test-compile
 | `gm-panel-check` | test | 静态校验 `gm-console/panels/*.html` 文件名、元数据与分类白名单、业务页四段式结构、`@gm-panel-coverage` 声明与实现交叉核验（`-StrictCoverage`）、JS 语法与三主题色值 |
 | `live-acceptance` | test | 无参触发 `run-live-module-acceptance.ps1`，默认从 `$env:AI_SOP_SPEC_DIR/06_design_contract.md` 的 `<!-- acceptance-target: {...} -->` 声明块解析目标模块/面板/拓扑并执行真服双轨验收（显式传 `-ModuleId` 优先级最高） |
 | `arch-guard` | test | 先全量编译再跑 JDK 25 字节码静态门禁与运行时架构守卫套件（附 [目标清单](test-suites/arch-guard.json)） |
+| `mutation-gate` | test | 先全量编译再跑双盲净室 AST 越界门禁与 JDK 25 同进程内存热变异反证套件（附 [目标清单](test-suites/mutation-gate.json)；支持传 `-Feature <Feature>` 对新业务类执行靶向变异杀死率门禁） |
 | `state-integrity` | test | `game` 模块保存快照、保存顺序、风险恢复与支付幂等四组测试 |
 | `payment-trial-tools` | test | 正式反证工具的退出、超时、清理与报告判定回归（不连业务服务） |
 | `first-charge-calibration` | test | 在线首充分支的替身与正式买入契约校准 |

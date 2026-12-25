@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-14 expiresAt:2027-06 -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-25 expiresAt:2027-06 -->
 # 状态一致性与恢复验证
 
 按变更范围复用现有用例，不把下表作为每次修改的全量必跑清单。相关入口：Profile `state-integrity`，通过已有 Java 运行器执行 game 模块中四组测试，并逐方法核对 `test-suites/state-integrity.json`，缺失、跳过、失败均不能由其他成功补足。
@@ -61,3 +61,11 @@
 配置、前置活动装配和事务 writer 仍为隔离夹具；快照解码不是数据库冷读。本组不覆盖 ActivityHandler 下单前资格验证、领取接口 reward、完整 Game/Login、真实支付平台或崩溃恢复。已有 Recharge IT 与本组 FirstCharge 不互相替代。状态序列测试留到下次相关修改，本轮不新增框架或门禁。
 
 Git 不能仅靠 -C 隔离：正式入口在独立子进程清除全部继承的 Git 变量及外部配置，初始化和每阶段 Maven 前核对副本仓库身份。调用者环境保持不变。复用工具时保留 [内部子进程入口](../scripts/payment-trial-child.ps1)；它必须由独立 pwsh 运行，不在调用者进程中 dot-source 或直接调用。Git 故障回归已接入 payment-trial-tools，不增加门禁。
+
+## 通用双盲净室隔离与 JDK 25 内存热变异门禁（第二阶段平台化）
+
+支付分支的源码副本手工反证已进一步升级为全工程通用的零依赖**同进程内存热变异反证门禁**（Profile `mutation-gate`，脚本 [run-mutation-gate.ps1](../scripts/run-mutation-gate.ps1)）与**物理净室双盲隔离工作流**（技能 [clean-room-test-generator](../skills/clean-room-test-generator/SKILL.md)、沙盒脚本 [invoke-clean-room-sandbox.ps1](../scripts/invoke-clean-room-sandbox.ps1)、三表契约模板 [design-contract-starter.md](../templates/design-contract-starter.md)）：
+
+- **可执行三表契约**：新功能或核心链路改造在 `06_design_contract.md` 声明状态机转换矩阵（`STM-*`）、全局业务守恒不变量（`INV-*`）、持久化与故障恢复语义表（`PFS-*`）及 `<!-- mutation-target: {...} -->`，由 [check-design-contract.ps1](../scripts/check-design-contract.ps1) 静态校验。
+- **物理净室与 AST 越界门禁**：测试生成阶段仅开放不含被测 `src/main/java` 业务实现的物理净室目录，回填后经 `CleanRoomIsolationVerifier` 拦截反射后门、越界直调内部实现、静默吞没 `AssertionError` 与无断言空壳测试。
+- **双层字节码热变异反证**：基于 JDK 25 `java.lang.classfile` 与 `Instrumentation.retransformClasses` 在同一 JVM 内秒级注入 4 类标准算子（条件边界、极性取反、算术步进、返回值篡改）与 4 类游戏服高危算子（删扣费、删发奖、删 `player.fail` 错误码守卫、删落库/跨周期重置/字段写入），强制高危算子 `100%` 杀死零存活并输出脱敏盲区报告驱动测试补强。

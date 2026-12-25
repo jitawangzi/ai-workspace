@@ -32,7 +32,7 @@ description: 模块级双轨自动化验收与多态配表矩阵扫描测试专�
 因此，在编写任何验收用例前，**必须执行双源交叉采集**：
 - **第一源（业务意图真源 Why & Should-Be）**：检索 `.ai-specs/features/` 下与目标模块相关的所有功能规格目录（包括模块主目录及历史增量修改目录），读取：
   - `01_server_rules.md`（提取 `BR-*` 业务规则、`EX-*` 异常拦截、`AC-*` 验收标准）；
-  - `06_design_contract.md` / `04_change_impact.json`（提取 `DC-*` 状态流转与持久化契约、`INV-*` 行为不变量、跨周期懒重置与写入口自愈要求）；
+  - `06_design_contract.md` / `04_change_impact.json`（提取结构化三表 `STM-*` 状态机转换矩阵、`INV-*` 全局守恒不变量、`PFS-*` 持久化与故障恢复语义，以及 `DC-*` 契约条款与跨周期写入口自愈要求；新模块需双盲隔离与变异杀死率反证时配合 [clean-room-test-generator](../clean-room-test-generator/SKILL.md) 与 `run-mutation-gate.ps1` 执行）；
   - `05_test_plan.md`（参考已规划的边界场景与测试点）。
 - **第二源（物理实现真源 As-Is）**：读取当前工作区的 `.proto` 协议文件、`*Handler.java`、`*Module.java` 以及 `protocol/.../config/*Config.java`、`*Manager.java` 与 `game/src/main/resources/xml/*.xml`。
 

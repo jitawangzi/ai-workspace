@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # 用隔离 Git 仓库和真实 Java 类加载验证同步脚本及客户端 classpath，不启动游戏服务。
 $ErrorActionPreference='Stop'
 $hostRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -71,6 +71,9 @@ try {
 
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'java-test-evidence.tests.ps1')
     Assert ($LASTEXITCODE -eq 0) 'java-test-evidence compatibility tests failed'
+
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'clean-room-contract.tests.ps1')
+    Assert ($LASTEXITCODE -eq 0) 'clean-room and structured design contract tests failed'
 
     # 校验无参 live-acceptance 脚本在缺失/非法 acceptance-target 时严格 fail-closed
     $liveScript = Join-Path $PSScriptRoot 'run-live-module-acceptance.ps1'

@@ -132,6 +132,17 @@
       ],
       "timeoutSeconds": 1800
     },
+    "mutation-gate": {
+      "kind": "test",
+      "batch": "mutation-gate",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-File",
+        "./.ai-workspace/scripts/run-mutation-gate.ps1"
+      ],
+      "timeoutSeconds": 1800
+    },
     "state-integrity": {
       "kind": "test",
       "batch": "state-integrity",
