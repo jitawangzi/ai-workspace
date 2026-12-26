@@ -104,6 +104,12 @@ function Assert-ValidDesignContract([string]$FilePath, [bool]$RequireTables) {
         if ($null -eq $parsed.PSObject.Properties['enforceZeroCriticalSurvivors'] -or -not ($parsed.enforceZeroCriticalSurvivors -is [bool])) {
             throw "INVALID_CRITICAL_SURVIVORS_FLAG: enforceZeroCriticalSurvivors must be boolean in $FilePath"
         }
+        if ($null -ne $parsed.PSObject.Properties['maxTimedOutRatio']) {
+            $maxTo = [double]$parsed.maxTimedOutRatio
+            if ([double]::IsNaN($maxTo) -or [double]::IsInfinity($maxTo) -or $maxTo -le 0.0 -or $maxTo -gt 1.0) {
+                throw "INVALID_MAX_TIMED_OUT_RATIO: maxTimedOutRatio ($maxTo) must be within (0.0, 1.0] in $FilePath"
+            }
+        }
     }
 
     $effectiveStrict = $RequireTables -or $hasMutationTarget

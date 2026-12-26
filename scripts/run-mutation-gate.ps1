@@ -17,7 +17,9 @@ param(
     [string]$AcceptanceMode = 'CONTRACT',
     [string]$TargetMethods = '',
     [string]$CleanRoomTestFiles = '',
+    [string]$ForbiddenPackages = '',
     [double]$MinMutationScore = 0.0,
+    [double]$MaxTimedOutRatio = 0.0,
     [int]$MaxMutantsPerClass = 0,
     [string]$ReportPath = '',
     [switch]$AllowCriticalSurvivors,
@@ -49,6 +51,7 @@ try {
     $effTests = $TestClasses
     $effModuleIds = $AcceptanceModuleIds
     $effMinScore = if ($MinMutationScore -gt 0.0) { $MinMutationScore } else { 0.80 }
+    $effMaxTimedOutRatio = if ($MaxTimedOutRatio -gt 0.0) { $MaxTimedOutRatio } else { 0.50 }
     $effZeroCritical = (-not $AllowCriticalSurvivors.IsPresent)
 
     if (-not [string]::IsNullOrWhiteSpace($Feature)) {
@@ -78,6 +81,9 @@ try {
             if ($MinMutationScore -le 0.0 -and $null -ne $parsed.PSObject.Properties['minMutationScore']) {
                 $effMinScore = [double]$parsed.minMutationScore
             }
+            if ($MaxTimedOutRatio -le 0.0 -and $null -ne $parsed.PSObject.Properties['maxTimedOutRatio']) {
+                $effMaxTimedOutRatio = [double]$parsed.maxTimedOutRatio
+            }
             if (-not $AllowCriticalSurvivors.IsPresent -and $null -ne $parsed.PSObject.Properties['enforceZeroCriticalSurvivors']) {
                 $effZeroCritical = [bool]$parsed.enforceZeroCriticalSurvivors
             }
@@ -90,9 +96,11 @@ try {
         'AI_MUTATION_GATE_ACCEPTANCE_MODULES',
         'AI_MUTATION_GATE_ACCEPTANCE_MODE',
         'AI_MUTATION_GATE_MIN_SCORE',
+        'AI_MUTATION_GATE_MAX_TIMED_OUT_RATIO',
         'AI_MUTATION_GATE_ENFORCE_ZERO_CRITICAL',
         'AI_MUTATION_GATE_TARGET_METHODS',
         'AI_MUTATION_GATE_CLEAN_ROOM_FILES',
+        'AI_MUTATION_GATE_FORBIDDEN_PACKAGES',
         'AI_MUTATION_GATE_REQUIRE_CLEAN_ROOM',
         'AI_MUTATION_GATE_MAX_MUTANTS_PER_CLASS',
         'AI_MUTATION_GATE_REPORT_PATH'
@@ -103,9 +111,11 @@ try {
         $env:AI_MUTATION_GATE_ACCEPTANCE_MODULES = $effModuleIds
         $env:AI_MUTATION_GATE_ACCEPTANCE_MODE = $AcceptanceMode
         $env:AI_MUTATION_GATE_MIN_SCORE = $effMinScore.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+        $env:AI_MUTATION_GATE_MAX_TIMED_OUT_RATIO = $effMaxTimedOutRatio.ToString([System.Globalization.CultureInfo]::InvariantCulture)
         $env:AI_MUTATION_GATE_ENFORCE_ZERO_CRITICAL = $effZeroCritical.ToString().ToLowerInvariant()
         $env:AI_MUTATION_GATE_TARGET_METHODS = $TargetMethods
         $env:AI_MUTATION_GATE_CLEAN_ROOM_FILES = $CleanRoomTestFiles
+        $env:AI_MUTATION_GATE_FORBIDDEN_PACKAGES = $ForbiddenPackages
         $env:AI_MUTATION_GATE_REQUIRE_CLEAN_ROOM = $RequireCleanRoom.IsPresent.ToString().ToLowerInvariant()
         if ($MaxMutantsPerClass -gt 0) {
             $env:AI_MUTATION_GATE_MAX_MUTANTS_PER_CLASS = [string]$MaxMutantsPerClass

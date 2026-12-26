@@ -6,5 +6,6 @@
   "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testBaselineFailureZeroMutantsAndProductionShortCircuitFailClosed",
   "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testStep1ArchGuardSynergyAndLiveItemHandlerHotMutationRestoration",
   "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testAuditRound1CleanRoomAstBypassHardening",
-  "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testAuditRound1MutationEngineWatchdogOperatorsAndProbeHardening"
+  "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testAuditRound1MutationEngineWatchdogOperatorsAndProbeHardening",
+  "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testAuditRound2CleanRoomBypassWatchdogAndProbeHardening"
 ]
