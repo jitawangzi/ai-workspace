@@ -41,7 +41,7 @@
 | 我现在要做什么 | 优先必读 |
 |---|---|
 | **独立 Bug 排查、疑似误报分诊、三类进程日志定位与 4 个 JUnit 5 最小复现样板** | [debugging-playbook.md](debugging-playbook.md) |
-| **编写模拟客户端场景、使用白盒 SDK、双盲净室测试生成或模块双轨验收（CONTRACT + MATRIX_SCAN）** | [client-test.md](client-test.md)、[clean-room-test-generator](../skills/clean-room-test-generator/SKILL.md)、[module-acceptance-tester](../skills/module-acceptance-tester/SKILL.md) |
+| **编写模拟客户端场景、使用白盒 SDK、双盲净室测试生成、有状态属性测试（Stateful PBT）或模块双轨验收（CONTRACT + MATRIX_SCAN）** | [client-test.md](client-test.md)、[clean-room-test-generator](../skills/clean-room-test-generator/SKILL.md)、[stateful-pbt-tester](../skills/stateful-pbt-tester/SKILL.md)、[module-acceptance-tester](../skills/module-acceptance-tester/SKILL.md) |
 | **T3/T4 业务调试、测试台生成与全量双轨验收提示词模板** | [gm-acceptance-prompts.md](gm-acceptance-prompts.md) |
 | **执行上层测试/验收闭环编排（串联测试台 + 双轨扫描 + 返工闭环）** | [feature-acceptance-gate](../skills/feature-acceptance-gate/SKILL.md) |
 | **Linux 测试服运维部署、JDK 25 JFR/虚拟线程采样与自主压测调优闭环** | [linux-ops-and-perf.md](linux-ops-and-perf.md)、[perf-tuning-loop](../skills/perf-tuning-loop/SKILL.md) |

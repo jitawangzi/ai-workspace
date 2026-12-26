@@ -69,3 +69,11 @@ Git 不能仅靠 -C 隔离：正式入口在独立子进程清除全部继承的
 - **可执行三表契约**：新功能或核心链路改造在 `06_design_contract.md` 声明状态机转换矩阵（`STM-*`）、全局业务守恒不变量（`INV-*`）、持久化与故障恢复语义表（`PFS-*`）及 `<!-- mutation-target: {...} -->`，由 [check-design-contract.ps1](../scripts/check-design-contract.ps1) 静态校验。
 - **物理净室与 AST 越界门禁**：测试生成阶段仅开放不含被测 `src/main/java` 业务实现的物理净室目录，回填后经 `CleanRoomIsolationVerifier` 拦截反射后门、越界直调内部实现、静默吞没 `AssertionError` 与无断言空壳测试。
 - **双层字节码热变异反证**：基于 JDK 25 `java.lang.classfile` 与 `Instrumentation.retransformClasses` 在同一 JVM 内秒级注入 4 类标准算子（条件边界、极性取反、算术步进、返回值篡改）与 4 类游戏服高危算子（删扣费、删发奖、删 `player.fail` 错误码守卫、删落库/跨周期重置/字段写入），强制高危算子 `100%` 杀死零存活并输出脱敏盲区报告驱动测试补强。
+
+## 有状态属性测试基座与影子参考模型（第三阶段平台化）
+
+为补齐固定剧本 `CONTRACT` 与单步重置 `MATRIX_SCAN` 之间的长序列组合爆炸盲区，项目在 `game/src/test/java/cn/game/games/core/guard/stateful/` 建立了零新增外部依赖的 JDK 25 **有状态属性测试基座**（Profile `stateful-pbt`，脚本 [run-stateful-pbt.ps1](../scripts/run-stateful-pbt.ps1)，技能 [stateful-pbt-tester](../skills/stateful-pbt-tester/SKILL.md)）：
+
+- **`PlayerStatefulTestBase` 低代码接入**：针对活动、商城、任务、通行证、抽卡、养成等状态机玩法，仅需编写 50~80 行纯内存极简影子参考模型（`ShadowModel`）与业务动作注册，即可在第一阶段 `FAIL_FAST` 串行域与请求对账守卫激活下发动多组 20~50 步随机长序列轰炸。
+- **六类内置环境恶魔动作**：开箱自动混排跨 `00:00` 自然日（懒重置不发事件 / 触发 `NewDay`）、跨 `05:00` 业务日（懒重置不发事件 / 触发 `NewDay5`）、精准边界毫秒（`T-1ms / T / T+1ms`）、真实 `CborSnappyUtil` 刷盘冷重载替换内存 `Player`、模拟断线重登（`PlayerHelper.refresh` + `LoginFinish` + `onLogin`）以及连续重发上一条业务协议。
+- **自动路径坍缩与 64-bit 种子复现**：一旦捕获深层组合 Bug，四阶段 Delta-Debugging `SequenceShrinker` 自动将 30~50 步随机链压缩为最短 2~5 步必现序列，并输出 `-Dstateful.pbt.seed=<long>` 供一键 1 秒复现修复；基座原生运行于 JUnit 5，可直接作为第二阶段 `InJvmMutationEngine` 变异反证探针。

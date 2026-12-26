@@ -44,6 +44,7 @@ mvn -B '-DskipTests' test-compile
 | `live-acceptance` | test | 无参触发 `run-live-module-acceptance.ps1`，默认从 `$env:AI_SOP_SPEC_DIR/06_design_contract.md` 的 `<!-- acceptance-target: {...} -->` 声明块解析目标模块/面板/拓扑并执行真服双轨验收（显式传 `-ModuleId` 优先级最高） |
 | `arch-guard` | test | 先全量编译再跑 JDK 25 字节码静态门禁与运行时架构守卫套件（附 [目标清单](test-suites/arch-guard.json)） |
 | `mutation-gate` | test | 先全量编译再跑双盲净室 AST 越界门禁与 JDK 25 同进程内存热变异反证套件（附 [目标清单](test-suites/mutation-gate.json)；支持传 `-Feature <Feature>` 对新业务类执行靶向变异杀死率门禁） |
+| `stateful-pbt` | test | 先全量编译再跑第三阶段有状态属性测试基座（`PlayerStatefulTestBase`）、内置六类环境恶魔动作、Delta-Debugging 自动路径坍缩、真实商店 `0x15` 长序列实战与二阶段变异协同套件（附 [目标清单](test-suites/stateful-pbt.json)；支持传 `-TestClass` / `-Tries` / `-MaxSteps` / `-Seed` 定向加压与精确种子重放） |
 | `state-integrity` | test | `game` 模块保存快照、保存顺序、风险恢复与支付幂等四组测试 |
 | `payment-trial-tools` | test | 正式反证工具的退出、超时、清理与报告判定回归（不连业务服务） |
 | `first-charge-calibration` | test | 在线首充分支的替身与正式买入契约校准 |

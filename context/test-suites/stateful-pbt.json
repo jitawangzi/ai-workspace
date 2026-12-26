@@ -1,0 +1,8 @@
+[
+  "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testShrinkerCollapsesDeepBugAndSeedReplaysDeterministically",
+  "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testFiveClassicGameServerStateBugsAreAutomaticallyCaught",
+  "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testRealPlayerColdReloadAndReloginLifecycle",
+  "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testRealHostShopModuleStatefulPropertyBombardment",
+  "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testStage2InJvmMutationEngineSynergyWithStatefulBase",
+  "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testProductionFailClosedZeroActionGuardAndCleanup"
+]

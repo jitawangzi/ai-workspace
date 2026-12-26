@@ -143,6 +143,17 @@
       ],
       "timeoutSeconds": 1800
     },
+    "stateful-pbt": {
+      "kind": "test",
+      "batch": "stateful-pbt",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-File",
+        "./.ai-workspace/scripts/run-stateful-pbt.ps1"
+      ],
+      "timeoutSeconds": 1800
+    },
     "state-integrity": {
       "kind": "test",
       "batch": "state-integrity",
