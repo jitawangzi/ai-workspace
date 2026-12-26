@@ -8,5 +8,6 @@
   "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testAuditRound1CleanRoomAstBypassHardening",
   "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testAuditRound1MutationEngineWatchdogOperatorsAndProbeHardening",
   "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testAuditRound2CleanRoomBypassWatchdogAndProbeHardening",
-  "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testAuditRound3CleanRoomPlayerGettersAstHelpersTransformerAndJUnitHardening"
+  "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testAuditRound3CleanRoomPlayerGettersAstHelpersTransformerAndJUnitHardening",
+  "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testAuditRound4CleanRoomBypassDaoWatchdogAndJUnitHardening"
 ]
