@@ -4,5 +4,7 @@
   "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testCleanRoomContractTestsKillAllStandardAndCriticalGameMutants",
   "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testInfiniteLoopMutantSelfTerminatesViaWatchdogAndRestoresBytecode",
   "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testBaselineFailureZeroMutantsAndProductionShortCircuitFailClosed",
-  "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testStep1ArchGuardSynergyAndLiveItemHandlerHotMutationRestoration"
+  "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testStep1ArchGuardSynergyAndLiveItemHandlerHotMutationRestoration",
+  "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testAuditRound1CleanRoomAstBypassHardening",
+  "cn.game.games.core.guard.mutation.MutationGatePlatformTest#testAuditRound1MutationEngineWatchdogOperatorsAndProbeHardening"
 ]

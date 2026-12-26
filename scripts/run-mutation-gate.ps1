@@ -5,7 +5,7 @@
 .DESCRIPTION
     1. 无参默认模式（SOP Profile `mutation-gate`）：先全量编译生产代码，再运行 `MutationGatePlatformTest` 并逐方法核对 `test-suites/mutation-gate.json`；
     2. 业务靶向模式（传 `-Feature <FeatureName>` 或 `-TargetClasses ...`）：解析 `06_design_contract.md` 中的 `<!-- mutation-target: {...} -->`
-       （或显式命令行覆写参数），校验三张可执行结构化契约表，驱动 `DynamicMutationTargetTest#runConfiguredMutationGate` 对目标业务类实施同进程内存热变异门禁。
+       （或显式命令行覆写参数），校验三张可执行结构化契约表，驱动 `DynamicMutationTargetRunner#runConfiguredMutationGate` 对目标业务类实施同进程内存热变异门禁。
 #>
 [CmdletBinding()]
 param(
@@ -20,7 +20,8 @@ param(
     [double]$MinMutationScore = 0.0,
     [int]$MaxMutantsPerClass = 0,
     [string]$ReportPath = '',
-    [switch]$AllowCriticalSurvivors
+    [switch]$AllowCriticalSurvivors,
+    [switch]$RequireCleanRoom
 )
 
 $ErrorActionPreference = 'Stop'
@@ -92,6 +93,7 @@ try {
         'AI_MUTATION_GATE_ENFORCE_ZERO_CRITICAL',
         'AI_MUTATION_GATE_TARGET_METHODS',
         'AI_MUTATION_GATE_CLEAN_ROOM_FILES',
+        'AI_MUTATION_GATE_REQUIRE_CLEAN_ROOM',
         'AI_MUTATION_GATE_MAX_MUTANTS_PER_CLASS',
         'AI_MUTATION_GATE_REPORT_PATH'
     )
@@ -104,6 +106,7 @@ try {
         $env:AI_MUTATION_GATE_ENFORCE_ZERO_CRITICAL = $effZeroCritical.ToString().ToLowerInvariant()
         $env:AI_MUTATION_GATE_TARGET_METHODS = $TargetMethods
         $env:AI_MUTATION_GATE_CLEAN_ROOM_FILES = $CleanRoomTestFiles
+        $env:AI_MUTATION_GATE_REQUIRE_CLEAN_ROOM = $RequireCleanRoom.IsPresent.ToString().ToLowerInvariant()
         if ($MaxMutantsPerClass -gt 0) {
             $env:AI_MUTATION_GATE_MAX_MUTANTS_PER_CLASS = [string]$MaxMutantsPerClass
         }
@@ -113,7 +116,7 @@ try {
 
         & pwsh -NoProfile -File './.ai-stack/scripts/run-jvm-tests.ps1' `
             -Project 'game' `
-            -Test 'DynamicMutationTargetTest#runConfiguredMutationGate'
+            -Test 'DynamicMutationTargetRunner#runConfiguredMutationGate'
         exit $LASTEXITCODE
     } finally {
         foreach ($ek in $envKeys) {
