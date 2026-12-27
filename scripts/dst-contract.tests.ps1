@@ -31,12 +31,12 @@ function Test-DstContractRegression {
     try {
         New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
 
-        # 1. 正例：Quint 起手模板与跨服幂等转移正式规约通过校验（均校验全部 4 项顶层不变量），且如实披露 CLI 状态
+        # 1. 正例：Quint 起手模板与跨服幂等转移正式规约通过校验（含墓碑互斥不变量 InvNoLateCommitAfterRefund），且如实披露 CLI 状态
         $starterOut = (& pwsh -NoProfile -File $quintScript -SpecPath $starterQnt 2>&1) | Out-String
-        Assert-DstCheck ($LASTEXITCODE -eq 0 -and $starterOut -match 'QUINT_CHECK_PASS' -and $starterOut -match 'invariants=4') "Starter Quint template must pass with 4 invariants: $starterOut"
+        Assert-DstCheck ($LASTEXITCODE -eq 0 -and $starterOut -match 'QUINT_CHECK_PASS' -and $starterOut -match 'invariants=5') "Starter Quint template must pass with 5 invariants: $starterOut"
 
-        $formalOut = (& pwsh -NoProfile -File $quintScript -SpecPath $formalQnt -Invariants 'InvGlobalAssetConservation,InvNoDoubleSpend,InvTerminalConsistency,InvNoDeadlock' 2>&1) | Out-String
-        Assert-DstCheck ($LASTEXITCODE -eq 0 -and $formalOut -match 'QUINT_CHECK_PASS' -and $formalOut -match 'invariants=4') "Formal cross_server_idempotent_transfer.qnt must pass with 4 invariants: $formalOut"
+        $formalOut = (& pwsh -NoProfile -File $quintScript -SpecPath $formalQnt -Invariants 'InvGlobalAssetConservation,InvNoDoubleSpend,InvTerminalConsistency,InvNoLateCommitAfterRefund,InvNoDeadlock' 2>&1) | Out-String
+        Assert-DstCheck ($LASTEXITCODE -eq 0 -and $formalOut -match 'QUINT_CHECK_PASS' -and $formalOut -match 'invariants=5') "Formal cross_server_idempotent_transfer.qnt must pass with 5 invariants: $formalOut"
 
         $byContractOut = (& pwsh -NoProfile -File $quintScript -ContractPath $platformContract 2>&1) | Out-String
         Assert-DstCheck ($LASTEXITCODE -eq 0 -and $byContractOut -match 'QUINT_CHECK_PASS' -and $byContractOut -match 'invariants=4') "check-quint-spec.ps1 -ContractPath must pass on platform 06_design_contract.md: $byContractOut"
