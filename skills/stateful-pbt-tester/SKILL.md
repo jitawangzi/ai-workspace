@@ -22,6 +22,7 @@ description: 有状态属性测试（Stateful PBT）与极简影子参考模型�
   - 覆写 `snapshotState()` 导出确定性 `Map<String, Object>` 状态快照。
 
 ### Step 2：继承 `PlayerStatefulTestBase<MyShadowModel>` 注册业务动作与不变量
+- **运行模式前提**：`PlayerStatefulTestBase.ensureStatefulRuntimeBootstrapped()` 与引擎入口严格执行 `PRODUCTION_MODE_FORBIDDEN`，严禁静默降级 `PRODUCTION`/`PRESSURE`；业务测试类须在 `@BeforeAll`/`@BeforeEach` 中显式切换 `ServerContext` 至 `RunMode.TEST` 并于 `@AfterEach` 恢复，同时建议对被测生产模块调用 `ctx.registerStrictTargetModule(MyModule.class)` 确保冷重载/重登异常不吞没。
 - 继承 `cn.game.games.core.guard.stateful.PlayerStatefulTestBase`，在测试类（位于 `game/src/test/java/.../<Feature>StatefulPropertyTest.java`）中只需覆写：
   1. `targetModuleId()`：返回目标十六进制模块号（如 `0x15`）；
   2. `prepareSandboxPlayer(PlayerStatefulContext ctx)`：调用 `InProcessAcceptanceKit.ensureHandlerRegistered(...)`、准备初始资产基线，如有活动/礼包过期时间调用 `ctx.registerTimeBoundary(endEpochMillis)`；
@@ -42,9 +43,11 @@ description: 有状态属性测试（Stateful PBT）与极简影子参考模型�
 # 运行平台基座全量回归（SOP 命名 Profile）
 pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile stateful-pbt
 
-# 针对指定新业务模块状态机测试加压运行（如 200 组 × 40 步）
+# 针对指定新业务模块状态机测试加压运行（如 200 组 × 40 步，可选 -ExpectedTestsFile 校验方法零跳过）
 & ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch stateful-pbt-<moduleKey> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-stateful-pbt.ps1','-TestClass','<Feature>StatefulPropertyTest','-Tries','200','-MaxSteps','40') -TimeoutSeconds 1800
 ```
+
+> **外部参数覆写范围说明**：`-Seed` / `-Tries` / `-MaxSteps` / `-MaxShrinkAttempts` 仅对 `StatefulRunConfig` 中开启 `honorSystemPropertyOverrides(true)`（默认值）的用例生效；平台自检套件 `StatefulPropertyPlatformTest` 中仅 `TC-SPT-04` 响应外部覆写，其余校准用例锁定固定种子以确保门禁稳定。
 
 ### Step 4：基于自动坍缩反例与 64 位种子 1 秒复现修复
 - 当引擎抛出 `StatefulPropertyAssertionError` 时，`SequenceShrinker` 已自动把 30~50 步随机链坍缩为最短 2~5 步必现序列，并打印精确 `failingTrialSeed`；

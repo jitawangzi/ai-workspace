@@ -15,7 +15,8 @@ description: 双盲洁净室测试生成与 JDK 25 内存热变异反证加固�
 
 1. **适用场景**：
    - 新业务功能或核心状态链路开发（T2/T3/T4），希望在**免人工翻阅业务代码与测试代码**的前提下，从物理机制上消除漏断言和顺着错误实现写测试的“假绿灯”；
-   - 在 [feature-acceptance-gate](../feature-acceptance-gate/SKILL.md) 或 [module-acceptance-tester](../module-acceptance-tester/SKILL.md) 验收闭环中，对新增/变更的核心业务类（`*Handler`、`*Module`、`*Helper`）叠加变异杀死率硬门禁。
+   - 在 [feature-acceptance-gate](../feature-acceptance-gate/SKILL.md) 或 [module-acceptance-tester](../module-acceptance-tester/SKILL.md) 验收闭环中，对新增/变更的核心业务类（`*Handler`、`*Module`、`*Helper`）叠加变异杀死率硬门禁；
+   - **与第三阶段有状态属性测试协同**：对于状态机密集型模块，可直接将按 [stateful-pbt-tester](../stateful-pbt-tester/SKILL.md) 编写的 `PlayerStatefulTestBase` 子类测试作为 `06_design_contract.md` `mutation-target.testClasses` 的 JUnit 5 探针，让长序列随机轰炸与内存热变异门禁相互反证。
 2. **输入契约前置核查**：
    - 目标功能的 `.ai-specs/features/<FeatureName>/06_design_contract.md` 必须参考 [design-contract-starter.md](../../templates/design-contract-starter.md) 补齐三张核心契约表与 `<!-- mutation-target: {...} -->` 元数据，并通过静态校验：
      ```powershell

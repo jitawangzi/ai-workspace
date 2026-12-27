@@ -78,6 +78,9 @@ try {
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'dst-contract.tests.ps1')
     Assert ($LASTEXITCODE -eq 0) 'dst and quint contract tests failed'
 
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'stateful-pbt.tests.ps1')
+    Assert ($LASTEXITCODE -eq 0) 'run-stateful-pbt regression tests failed'
+
     # 校验无参 live-acceptance 脚本在缺失/非法 acceptance-target 时严格 fail-closed
     $liveScript = Join-Path $PSScriptRoot 'run-live-module-acceptance.ps1'
     $savedSpecDir = $env:AI_SOP_SPEC_DIR

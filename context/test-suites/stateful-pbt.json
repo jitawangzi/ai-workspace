@@ -4,5 +4,6 @@
   "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testRealPlayerColdReloadAndReloginLifecycle",
   "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testRealHostShopModuleStatefulPropertyBombardment",
   "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testStage2InJvmMutationEngineSynergyWithStatefulBase",
-  "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testProductionFailClosedZeroActionGuardAndCleanup"
+  "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testProductionFailClosedZeroActionGuardAndCleanup",
+  "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testAuditRound1HardeningRegressions"
 ]
