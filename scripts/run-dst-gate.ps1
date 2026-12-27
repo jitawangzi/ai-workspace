@@ -1,0 +1,173 @@
+﻿#requires -Version 7.0
+<#
+.SYNOPSIS
+    SOP 第四阶段单 JVM 确定性仿真平台（DST）、并发模型检查与跨服 Quint 形式化协议门禁统一入口。
+.DESCRIPTION
+    1. 无参默认模式（SOP Profile `dst-gate`）：先全量编译生产代码，再通过 `.ai-stack/scripts/run-jvm-tests.ps1`
+       运行 `DeterministicSimulationPlatformTest` 并逐方法核对 `test-suites/dst-gate.json`，随后校验平台
+       `06_design_contract.md` 的 `dst-target`/`quint-spec` 与跨服形式化规约 `.qnt`；
+    2. 一键单种子精确重放：传入 `-Seed <64位整型>` 时自动透传 `-Ddst.replay.seed=<Seed>`（或目标契约声明的 `replayProperty`）；
+    3. 业务特性模式：传入 `-Feature <FeatureName>` 时解析 `.ai-specs/features/<FeatureName>/06_design_contract.md` 中的
+       `<!-- dst-target: {...} -->` 与可选 `<!-- quint-spec: {...} -->` 并驱动对应 DST 测试套件。
+.PARAMETER Seed
+    可选 64 位整数种子；用于一键精确重放历史失败种子。
+.PARAMETER Feature
+    可选功能目录名；留空或传 DeterministicSimulationPlatform 时执行平台标杆全集。
+.PARAMETER RequireCli
+    强制要求本机安装可执行 `quint` CLI，缺失时按 Fail-Closed 非零失败退出。
+.PARAMETER SkipCompile
+    跳过前置 `mvn -B '-DskipTests' compile`（仅用于已刚刚完成生产编译的快速本地重放）。
+#>
+[CmdletBinding()]
+param(
+    [string]$Seed = '',
+    [string]$Feature = '',
+    [switch]$RequireCli,
+    [switch]$SkipCompile
+)
+
+$ErrorActionPreference = 'Stop'
+$aiRoot = Split-Path -Parent $PSScriptRoot
+$hostRoot = Split-Path -Parent $aiRoot
+
+function Strip-MarkdownCodeBlocks([string]$Text) {
+    $lines = $Text -split "`r?`n"
+    $clean = [System.Collections.Generic.List[string]]::new()
+    $inFence = $false
+    foreach ($line in $lines) {
+        if ($line -match '^\s*(```|~~~)') {
+            $inFence = -not $inFence
+            continue
+        }
+        if (-not $inFence) {
+            $clean.Add($line)
+        }
+    }
+    $joined = $clean -join "`n"
+    return [regex]::Replace($joined, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
+}
+
+$parsedSeed = [long]0
+$hasSeed = $false
+if (-not [string]::IsNullOrWhiteSpace($Seed)) {
+    if (-not [long]::TryParse($Seed.Trim(), [System.Globalization.NumberStyles]::Integer, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$parsedSeed)) {
+        throw "INVALID_DST_SEED: -Seed '$Seed' must be a valid signed 64-bit integer"
+    }
+    $hasSeed = $true
+}
+
+if (-not [string]::IsNullOrWhiteSpace($Feature) -and ($Feature -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]*$')) {
+    throw "INVALID_DST_FEATURE_NAME: -Feature '$Feature' must be a single alphanumeric feature directory name without path separators"
+}
+
+Push-Location $hostRoot
+try {
+    if (-not $SkipCompile.IsPresent) {
+        Write-Host '[dst-gate] 执行全工程生产代码编译...'
+        & mvn -B '-DskipTests' compile
+        if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
+    }
+
+    $isDefaultPlatform = [string]::IsNullOrWhiteSpace($Feature) -or ($Feature -ieq 'DeterministicSimulationPlatform')
+    if ($isDefaultPlatform) {
+        $contractPath = Join-Path $hostRoot '.ai-specs/features/DeterministicSimulationPlatform/06_design_contract.md'
+        Write-Host '[dst-gate] 校验平台设计契约与 dst-target / quint-spec 元数据...'
+        & pwsh -NoProfile -File './.ai-workspace/scripts/check-design-contract.ps1' `
+            -ContractPath $contractPath `
+            -StrictStructuredTables
+        if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
+
+        $jvmArgs = @(
+            '-NoProfile',
+            '-File', './.ai-stack/scripts/run-jvm-tests.ps1',
+            '-Project', 'game',
+            '-Test', 'DeterministicSimulationPlatformTest',
+            '-ExpectedTestsFile', './.ai-workspace/context/test-suites/dst-gate.json'
+        )
+        if ($hasSeed) {
+            Write-Host "[dst-gate] 启用单种子精确重放: -Ddst.replay.seed=$parsedSeed"
+            $jvmArgs += @('-ExtraArgs', "-Ddst.replay.seed=$parsedSeed")
+        }
+        & pwsh @jvmArgs
+        if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
+
+        $quintArgs = @(
+            '-NoProfile',
+            '-File', './.ai-workspace/scripts/check-quint-spec.ps1',
+            '-ContractPath', $contractPath
+        )
+        if ($RequireCli.IsPresent) {
+            $quintArgs += '-RequireCli'
+        }
+        & pwsh @quintArgs
+        if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
+
+        Write-Output "DST_GATE_PASS: mode=platform seed=$(if ($hasSeed) { $parsedSeed } else { 'ALL' })"
+        exit 0
+    }
+
+    $featuresRoot = [IO.Path]::GetFullPath((Join-Path $hostRoot '.ai-specs/features')).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    $featureContract = [IO.Path]::GetFullPath((Join-Path $hostRoot ".ai-specs/features/$Feature/06_design_contract.md"))
+    if (-not $featureContract.StartsWith($featuresRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "INVALID_DST_FEATURE_PATH: resolved contract '$featureContract' escapes .ai-specs/features"
+    }
+    & pwsh -NoProfile -File './.ai-workspace/scripts/check-design-contract.ps1' `
+        -ContractPath $featureContract `
+        -StrictStructuredTables
+    if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+    }
+
+    $stripped = Strip-MarkdownCodeBlocks -Text ([IO.File]::ReadAllText($featureContract, [Text.Encoding]::UTF8))
+    $dstMatch = [regex]::Match($stripped, '(?s)<!--\s*dst-target:(.*?)-->')
+    if (-not $dstMatch.Success) {
+        throw "DST_TARGET_MISSING: No <!-- dst-target: {...} --> declared in $featureContract"
+    }
+    $dstMeta = ConvertFrom-Json -InputObject ($dstMatch.Groups[1].Value.Trim()) -ErrorAction Stop
+    $suiteClass = [string]$dstMeta.suiteClass
+    $replayProp = [string]$dstMeta.replayProperty
+
+    $featureJvmArgs = @(
+        '-NoProfile',
+        '-File', './.ai-stack/scripts/run-jvm-tests.ps1',
+        '-Project', 'game',
+        '-Test', $suiteClass
+    )
+    if ($hasSeed) {
+        Write-Host "[dst-gate] 启用单种子精确重放: -D${replayProp}=$parsedSeed"
+        $featureJvmArgs += @('-ExtraArgs', "-D${replayProp}=$parsedSeed")
+    }
+    & pwsh @featureJvmArgs
+    if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+    }
+
+    $quintMatch = [regex]::Match($stripped, '(?s)<!--\s*quint-spec:(.*?)-->')
+    if ($quintMatch.Success) {
+        $quintArgs = @(
+            '-NoProfile',
+            '-File', './.ai-workspace/scripts/check-quint-spec.ps1',
+            '-ContractPath', $featureContract
+        )
+        if ($RequireCli.IsPresent) {
+            $quintArgs += '-RequireCli'
+        }
+        & pwsh @quintArgs
+        if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
+    }
+
+    Write-Output "DST_GATE_PASS: mode=feature feature=$Feature suite=$suiteClass seed=$(if ($hasSeed) { $parsedSeed } else { 'ALL' })"
+    exit 0
+} finally {
+    Pop-Location
+}

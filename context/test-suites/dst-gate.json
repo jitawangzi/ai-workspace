@@ -1,0 +1,8 @@
+[
+  "cn.game.games.core.dst.DeterministicSimulationPlatformTest#testDeterministicSameSeedReplayAndCrossSeedExploration",
+  "cn.game.games.core.dst.DeterministicSimulationPlatformTest#testAsyncAwaitAndLockSuspensionChaosCalibration",
+  "cn.game.games.core.dst.DeterministicSimulationPlatformTest#testCrossServerRpcCommittedButTimeoutAndPartitionChaos",
+  "cn.game.games.core.dst.DeterministicSimulationPlatformTest#testFiveCutpointPowerLossCrashAndColdReloadRecovery",
+  "cn.game.games.core.dst.DeterministicSimulationPlatformTest#testSharedMemoryConcurrencyModelCheckingCalibration",
+  "cn.game.games.core.dst.DeterministicSimulationPlatformTest#testFailClosedProdShortCircuitDeadlockInvariantPassthroughAndCleanup"
+]

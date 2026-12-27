@@ -154,6 +154,25 @@
       ],
       "timeoutSeconds": 1800
     },
+    "dst-gate": {
+      "kind": "test",
+      "batch": "dst-gate",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-File",
+        "./.ai-workspace/scripts/run-dst-gate.ps1"
+      ],
+      "caseIds": [
+        "TC-DST-01",
+        "TC-DST-02",
+        "TC-DST-03",
+        "TC-DST-04",
+        "TC-DST-05",
+        "TC-DST-06"
+      ],
+      "timeoutSeconds": 1800
+    },
     "state-integrity": {
       "kind": "test",
       "batch": "state-integrity",

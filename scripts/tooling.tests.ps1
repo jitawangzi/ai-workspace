@@ -75,6 +75,9 @@ try {
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'clean-room-contract.tests.ps1')
     Assert ($LASTEXITCODE -eq 0) 'clean-room and structured design contract tests failed'
 
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'dst-contract.tests.ps1')
+    Assert ($LASTEXITCODE -eq 0) 'dst and quint contract tests failed'
+
     # 校验无参 live-acceptance 脚本在缺失/非法 acceptance-target 时严格 fail-closed
     $liveScript = Join-Path $PSScriptRoot 'run-live-module-acceptance.ps1'
     $savedSpecDir = $env:AI_SOP_SPEC_DIR
@@ -144,7 +147,7 @@ exit 0
     $shimOut = (& pwsh -NoProfile -File (Join-Path $shimHost '.ai-workspace/scripts/run-java-tests.ps1') -Project 'core' -Test 'TagManagerTest' -ExpectedTestsFile 'smoke.json' 2>&1) | Out-String
     Assert ($LASTEXITCODE -eq 0 -and $shimOut -match 'SHIM_FORWARDED: ws=.*shim-host\|tool=Auto\|proj=core\|test=TagManagerTest\|exp=smoke\.json') "run-java-tests.ps1 failed named-parameter forwarding: $shimOut"
 
-    Write-Output 'PASS: staged-only commit/push, dirty pull rejection, clean fast-forward, current util bytecode priority, gm-panel-check, java-test-evidence, run-java-tests shim and live-acceptance target parsing regressions'
+    Write-Output 'PASS: staged-only commit/push, dirty pull rejection, clean fast-forward, current util bytecode priority, gm-panel-check, java-test-evidence, clean-room-contract, dst-contract, run-java-tests shim and live-acceptance target parsing regressions'
 } finally {
     $physical=Resolve-PhysicalPathIdentity $fixture
     $temp=(Resolve-PhysicalPathIdentity ([IO.Path]::GetTempPath())).TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar

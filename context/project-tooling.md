@@ -36,7 +36,7 @@ mvn -B '-DskipTests' test-compile
 | `java-unit-smoke` | test | `core` 的 `TagManagerTest`（附 [目标清单](test-suites/java-unit-smoke.json)） |
 | `java-tests` | test | reactor 全量 Maven 测试（运行前审查环境依赖，不默认用于每次任务） |
 | `workspace-syntax` | compile | 本工作区脚本 PowerShell 解析、JSON 与 Profile Schema 校验 |
-| `workspace-script-tests` | test | 临时 Git 仓库同步行为、真实 Java classpath 加载及 `gm-panel-check` 结构门禁正反例回归 |
+| `workspace-script-tests` | test | 临时 Git 仓库同步行为、真实 Java classpath 加载、`gm-panel-check`、净室/契约及 DST/Quint 门禁正反例回归 |
 | `workspace-contract` | test | 目录、文档链接、知识完备性、`context-meta` 源码 `anchors` 存在性硬门禁与过期软提醒、项目适配与安装投影一致性 |
 | `sop-tests` | test | 自动发现引擎全部测试套件（混合 VCS 回归需 `svn`/`svnadmin`） |
 | `module-acceptance-platform` | test | 进程内模块双轨验收引擎（`CONTRACT` + `MATRIX_SCAN`）与已注册模块套件回归 |
@@ -45,6 +45,7 @@ mvn -B '-DskipTests' test-compile
 | `arch-guard` | test | 先全量编译再跑 JDK 25 字节码静态门禁与运行时架构守卫套件（附 [目标清单](test-suites/arch-guard.json)） |
 | `mutation-gate` | test | 先全量编译再跑双盲净室 AST 越界门禁与 JDK 25 同进程内存热变异反证套件（附 [目标清单](test-suites/mutation-gate.json)；支持传 `-Feature <Feature>` 对新业务类执行靶向变异杀死率门禁） |
 | `stateful-pbt` | test | 先全量编译再跑第三阶段有状态属性测试基座（`PlayerStatefulTestBase`）、内置六类环境恶魔动作、Delta-Debugging 自动路径坍缩、真实商店 `0x15` 长序列实战与二阶段变异协同套件（附 [目标清单](test-suites/stateful-pbt.json)；支持传 `-TestClass` / `-Tries` / `-MaxSteps` / `-Seed` 定向加压与精确种子重放） |
+| `dst-gate` | test | 先全量编译再跑单 JVM 确定性仿真平台（异步/锁挂起混沌、跨服 RPC `COMMITTED_BUT_TIMEOUT`/分区、5 切点断电冷重载、共享内存并发模型检查、Fail-Closed 防线）与 Quint 跨服形式化协议校验（附 [目标清单](test-suites/dst-gate.json)；支持传 `-Seed <long>` 一键精确重放单种子与 `-Feature <Feature>`） |
 | `state-integrity` | test | `game` 模块保存快照、保存顺序、风险恢复与支付幂等四组测试 |
 | `payment-trial-tools` | test | 正式反证工具的退出、超时、清理与报告判定回归（不连业务服务） |
 | `first-charge-calibration` | test | 在线首充分支的替身与正式买入契约校准 |

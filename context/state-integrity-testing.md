@@ -77,3 +77,14 @@ Git 不能仅靠 -C 隔离：正式入口在独立子进程清除全部继承的
 - **`PlayerStatefulTestBase` 低代码接入**：针对活动、商城、任务、通行证、抽卡、养成等状态机玩法，仅需编写 50~80 行纯内存极简影子参考模型（`ShadowModel`）与业务动作注册，即可在第一阶段 `FAIL_FAST` 串行域与请求对账守卫激活下发动多组 20~50 步随机长序列轰炸。
 - **六类内置环境恶魔动作**：开箱自动混排跨 `00:00` 自然日（懒重置不发事件 / 触发 `NewDay`）、跨 `05:00` 业务日（懒重置不发事件 / 触发 `NewDay5`）、精准边界毫秒（`T-1ms / T / T+1ms`）、真实 `CborSnappyUtil` 刷盘冷重载替换内存 `Player`、模拟断线重登（`PlayerHelper.refresh` + `LoginFinish` + `onLogin`）以及连续重发上一条业务协议。
 - **自动路径坍缩与 64-bit 种子复现**：一旦捕获深层组合 Bug，四阶段 Delta-Debugging `SequenceShrinker` 自动将 30~50 步随机链压缩为最短 2~5 步必现序列，并输出 `-Dstateful.pbt.seed=<long>` 供一键 1 秒复现修复；基座原生运行于 JUnit 5，可直接作为第二阶段 `InJvmMutationEngine` 变异反证探针。
+
+## 单 JVM 确定性仿真底座 DST、并发模型检查与跨服形式化协议门禁（第四阶段平台化）
+
+针对并发重入、跨服 RPC 超时/分区、任意切点断电冷重载与底层共享内存并发线性一致性，工程已建成零外部 IO 的单 JVM 确定性仿真平台（Profile `dst-gate`，脚本 [run-dst-gate.ps1](../scripts/run-dst-gate.ps1)）：
+
+- **生产零开销非生产 SPI 与 Fail-Closed 防线**：`AsyncUtils`、`LockUtil`、`ServerHelper`/`RpcFactory`、`PlayerSaveCoordinator`/`DAO` 仅在非生产态暴露单 `volatile` 判空 SPI；统一由 `DstNonProdGuard` 在 `PRODUCTION`/`PRESSURE` 或未显式配置运行模式时抛出 `DST_FORBIDDEN_IN_PROD` 硬拒绝；全链路原样透传 `ArchitectureInvariantError`，绝不降级吞没。
+- **单 64 位 `seed` 确定性仿真与一键重放**：`DeterministicClusterSim` 在单 JVM 内以零漂移固定虚拟时钟（`DateUtil#setFixedClock`）与受控随机源（`Rnd`）协同驱动 `Login`/`GameServer`/`CrossServer`/`SimulatedDB`/`SimulatedLockManager`，覆盖 `AsyncUtils.await`/`LockUtil` 挂起窗口混沌（并发重入、`00:00` `NewDay` 与 `05:00` `NewDay5` 跨日、后台保存、重登）、跨服 RPC `COMMITTED_BUT_TIMEOUT`/乱序/单双向分区，以及五处副作用切点 + 异步在途写断电后经真实 `CborSnappyUtil.decompress` 与独立表冷重载恢复。任意失败输出可复制的 `-Seed <long>` 重放命令（`pwsh -NoProfile -File ./.ai-workspace/scripts/run-dst-gate.ps1 -Seed <seed>`）。
+- **底层共享内存并发模型检查与 JDK 25 Lincheck 实证归档**：
+  - 实测结论：`org.jetbrains.kotlinx:lincheck-jvm:2.38` 内嵌 `org.ow2.asm:asm:9.6`（仅支持至 classfile major 66），在当前宿主 JDK `25.0.5.0.2`（classfile major 69）下 `LincheckClassFileTransformer` 抛出 `IllegalArgumentException: Unsupported class file major version 69`，导致目标类未被插桩而在故意引入竞态的 `RacyBrokenMailbox`（`ActorMailboxConcurrencySpec`）临时 Lincheck 探针上产生**假绿**。
+  - 因此生产与测试 POM 均**不引入**该不兼容依赖，改由实证双边校准通过的零反射同包 `JDK25_DETERMINISTIC_INTERLEAVING` 引擎（`ConcurrencyModelCheckHarness` + `ActorMailboxConcurrencySpec` + `PlayerSaveCoordinatorConcurrencySpec`）执行高覆盖微步交错与真实多线程屏障检查，并在每次运行中显式披露引擎模式与 JDK 25 兼容诊断，防止任何静默假绿。
+- **Quint 跨服形式化协议双模式门禁**：高危跨服/交易/竞拍契约可在 `06_design_contract.md` 声明 `<!-- dst-target: {...} -->` 与 `<!-- quint-spec: {...} -->`（由 [check-design-contract.ps1](../scripts/check-design-contract.ps1) 校验），配套起手模板 [quint-protocol-starter.qnt](../templates/quint-protocol-starter.qnt) 与双模式校验脚本 [check-quint-spec.ps1](../scripts/check-quint-spec.ps1)（自动探测 `quint` CLI；缺失时执行静态语法/括号平衡/`init`/`step`/非空壳不变量校验并诚实输出 `mode=STATIC_OFFLINE cliStatus=CLI_NOT_INSTALLED`，传 `-RequireCli` 时严格 Fail-Closed）。

@@ -332,7 +332,7 @@ if ($Mode -eq 'Syntax') {
         }
     }
 
-    # 6b. 校验全部 06_design_contract.md 中已声明的 <!-- mutation-target: {...} --> 与对应三张可执行结构化契约表
+    # 6b. 校验全部 06_design_contract.md 中已声明的 <!-- mutation-target / dst-target / quint-spec --> 与对应三张可执行结构化契约表
     $designContractCheckScript = Join-Path $aiRoot 'scripts/check-design-contract.ps1'
     Assert-Contract (Test-Path -LiteralPath $designContractCheckScript -PathType Leaf) "Missing design contract checker: $designContractCheckScript"
     & pwsh -NoProfile -File $designContractCheckScript
