@@ -31,6 +31,9 @@ if ($Tries -lt 0) {
 if ($MaxSteps -lt 0) {
     throw "INVALID_STATEFUL_MAX_STEPS: -MaxSteps must be >= 0 (0 means use test default), got '$MaxSteps'"
 }
+if ($MaxShrinkAttempts -lt -1) {
+    throw "INVALID_STATEFUL_MAX_SHRINK: -MaxShrinkAttempts must be >= -1 (-1 means use test default), got '$MaxShrinkAttempts'"
+}
 
 $extraArgs = [System.Collections.Generic.List[string]]::new()
 if ($Tries -gt 0) {

@@ -152,6 +152,15 @@
         "-File",
         "./.ai-workspace/scripts/run-stateful-pbt.ps1"
       ],
+      "caseIds": [
+        "TC-SPT-01",
+        "TC-SPT-02",
+        "TC-SPT-03",
+        "TC-SPT-04",
+        "TC-SPT-05",
+        "TC-SPT-06",
+        "TC-SPT-07"
+      ],
       "timeoutSeconds": 1800
     },
     "dst-gate": {

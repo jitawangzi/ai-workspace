@@ -22,9 +22,15 @@ try {
 
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run-stateful-pbt.ps1') -Destination (Join-Path $fakeAiScripts 'run-stateful-pbt.ps1')
 
-    # Mock mvn.cmd so tests run in milliseconds without touching real Maven
-    [IO.File]::WriteAllText((Join-Path $fakeBin 'mvn.cmd'), "@echo off`r`necho MOCK_MVN %*`r`nexit /b 0`r`n")
-    $env:PATH = "$fakeBin;$savedPath"
+    # 跨平台 Mock mvn，避免真实调用 Maven，同时兼容 Windows 与 Linux/macOS 的 PowerShell 7
+    if ($IsWindows) {
+        [IO.File]::WriteAllText((Join-Path $fakeBin 'mvn.cmd'), "@echo off`r`necho MOCK_MVN %*`r`nexit /b 0`r`n")
+    } else {
+        $mvnPath = Join-Path $fakeBin 'mvn'
+        [IO.File]::WriteAllText($mvnPath, "#!/usr/bin/env sh`necho `"MOCK_MVN `$*`"`nexit 0`n")
+        & chmod +x $mvnPath
+    }
+    $env:PATH = "$fakeBin$([IO.Path]::PathSeparator)$savedPath"
 
     $mockJvmRunner = @'
 param(
@@ -46,12 +52,15 @@ exit 0
     $badSeedOut = (& pwsh -NoProfile -File $scriptUnderTest -Seed 'not_a_seed' 2>&1) | Out-String
     Assert ($LASTEXITCODE -ne 0 -and $badSeedOut -match 'INVALID_STATEFUL_SEED') "Expected INVALID_STATEFUL_SEED, got: $badSeedOut"
 
-    # 2. 负值 -Tries / -MaxSteps 必须 fail-closed
+    # 2. 负值 -Tries / -MaxSteps / 小于 -1 的 -MaxShrinkAttempts 必须 fail-closed
     $badTriesOut = (& pwsh -NoProfile -File $scriptUnderTest -Tries -1 2>&1) | Out-String
     Assert ($LASTEXITCODE -ne 0 -and $badTriesOut -match 'INVALID_STATEFUL_TRIES') "Expected INVALID_STATEFUL_TRIES, got: $badTriesOut"
 
     $badStepsOut = (& pwsh -NoProfile -File $scriptUnderTest -MaxSteps -5 2>&1) | Out-String
     Assert ($LASTEXITCODE -ne 0 -and $badStepsOut -match 'INVALID_STATEFUL_MAX_STEPS') "Expected INVALID_STATEFUL_MAX_STEPS, got: $badStepsOut"
+
+    $badShrinkOut = (& pwsh -NoProfile -File $scriptUnderTest -MaxShrinkAttempts -2 2>&1) | Out-String
+    Assert ($LASTEXITCODE -ne 0 -and $badShrinkOut -match 'INVALID_STATEFUL_MAX_SHRINK') "Expected INVALID_STATEFUL_MAX_SHRINK, got: $badShrinkOut"
 
     # 3. 无参默认模式：转发 StatefulPropertyPlatformTest 与 stateful-pbt.json
     $defaultOut = (& pwsh -NoProfile -File $scriptUnderTest 2>&1) | Out-String
@@ -65,7 +74,7 @@ exit 0
     $failOut = (& pwsh -NoProfile -File $scriptUnderTest -TestClass 'FailExitCodeTest' 2>&1) | Out-String
     Assert ($LASTEXITCODE -eq 17) "Expected exit code 17 propagation, got $LASTEXITCODE; output: $failOut"
 
-    Write-Output 'STATEFUL_PBT_SCRIPT_TESTS_PASS: checks=5'
+    Write-Output 'STATEFUL_PBT_SCRIPT_TESTS_PASS: checks=6'
 } finally {
     $env:PATH = $savedPath
     $physical = Resolve-PhysicalPathIdentity $fixture
