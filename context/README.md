@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-25 expiresAt:2027-06 -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-29 expiresAt:2027-06 -->
 # 共享项目知识索引（AI 开发唯一知识真源 / SSOT）
 
 本目录保存本 Java 游戏服务端面向 AI 开发的领域知识、架构约束、模块地图与实战配方。
@@ -56,6 +56,7 @@
 | **GM 在线修数、隔离补丁与 JVM 热更新（`hotupdate-agent`）边界与指南** | [doc/gm-hot-repair-and-hotupdate.md](../../doc/gm-hot-repair-and-hotupdate.md) |
 | **Java 游戏服压力测试分级、云 DB/Redis 客户端观测与性能优化宏观方法论** | [doc/server-loadtest-and-perf-methodology.md](../../doc/server-loadtest-and-perf-methodology.md) |
 | **充值跨进程崩溃恢复验收标准与 S2～S4 专项加固技术档案** | [doc/payment-process-recovery.md](../../doc/payment-process-recovery.md)、[doc/payment-save-hardening-notes.md](../../doc/payment-save-hardening-notes.md) |
+| **代码质量保障全景（T4 测试台与双轨验收、零缺陷四阶段平台、17 项缺陷防线与持续演进）** | [doc/03_代码质量保障体系专题文档.md](../../doc/03_代码质量保障体系专题文档.md) |
 | **深度系统架构全景 / 完整研发流程汇读本（人类审阅版；日常规范冲突时以本目录与源码为准）** | [doc/01_系统架构设计全景文档.md](../../doc/01_系统架构设计全景文档.md)、[doc/02_开发流程与研发规范手册.md](../../doc/02_开发流程与研发规范手册.md) |
 
 > **事实优先原则**：文档负责“防漏链路与精准指路”，具体方法签名与运行行为必须结合当前源码核对；遇到文档与现行实现冲突先查证，不能为迎合旧文字改坏正确代码。中文注释、异常日志等规范以 [coding-style.md](coding-style.md) 为准。
