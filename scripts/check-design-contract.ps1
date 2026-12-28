@@ -1,22 +1,34 @@
 ﻿#requires -Version 7.0
 <#
 .SYNOPSIS
-    静态校验 06_design_contract.md 的可执行结构化设计契约三表（STM-* / INV-* / PFS-*）以及可选的 mutation-target、dst-target、quint-spec 元数据块。
+    静态校验 06_design_contract.md 的可执行结构化设计契约三表（STM-* / INV-* / PFS-*，含客户端同步契约列）
+    以及可选的 mutation-target、dst-target、quint-spec、pbt-target、exploit-target、spec-grill 元数据块。
 .PARAMETER ContractPath
     待校验的单个 06_design_contract.md 文件路径；未传时扫描 .ai-specs/features/*/06_design_contract.md。
 .PARAMETER StrictStructuredTables
     强制要求目标契约包含非空的三张核心结构化契约表（STM-*、INV-*、PFS-*）且不含 TODO_CONTRACT_ 占位符。
-    注：凡声明了 <!-- mutation-target: {...} -->、<!-- dst-target: {...} --> 或 <!-- quint-spec: {...} --> 的契约文件会自动启用三表完整性核验。
+    注：凡声明了 mutation-target / dst-target / quint-spec / pbt-target / exploit-target 或启用 RequireClientSyncContract 的契约会自动启用三表完整性核验。
+.PARAMETER RequireClientSyncContract
+    强制要求表 3（PFS-*）声明「客户端同步契约」列且每条 PFS-* 记录均明确写出合法客户端同步口径。
+.PARAMETER RequireSpecGrill
+    强制要求目标契约包含状态为 PASSED 且 checkedItems == 10 的 <!-- spec-grill: {...} --> 留痕块。
 #>
 [CmdletBinding()]
 param(
     [string]$ContractPath = '',
-    [switch]$StrictStructuredTables
+    [switch]$StrictStructuredTables,
+    [switch]$RequireClientSyncContract,
+    [switch]$RequireSpecGrill
 )
 
 $ErrorActionPreference = 'Stop'
 $aiRoot = Split-Path -Parent $PSScriptRoot
 $hostRoot = Split-Path -Parent $aiRoot
+
+$allowedExploitVectors = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+foreach ($vec in @('EXP-01', 'EXP-02', 'EXP-03', 'EXP-04', 'EXP-05', 'EXP-06', 'EXP-07', 'EXP-08')) {
+    [void]$allowedExploitVectors.Add($vec)
+}
 
 function Strip-MarkdownCodeBlocksAndSpans([string]$Text) {
     $lines = $Text -split "`r?`n"
@@ -35,9 +47,64 @@ function Strip-MarkdownCodeBlocksAndSpans([string]$Text) {
     return [regex]::Replace($joined, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
 }
 
+function Strip-MarkdownFencesOnly([string]$Text) {
+    $lines = $Text -split "`r?`n"
+    $cleanLines = [System.Collections.Generic.List[string]]::new()
+    $inFence = $false
+    foreach ($line in $lines) {
+        if ($line -match '^\s*(```|~~~)') {
+            $inFence = -not $inFence
+            continue
+        }
+        if (-not $inFence) {
+            $cleanLines.Add($line)
+        }
+    }
+    return $cleanLines
+}
+
+function Split-MarkdownTableRow([string]$Line) {
+    $trimmed = $Line.Trim()
+    if ($trimmed.StartsWith('|')) { $trimmed = $trimmed.Substring(1) }
+    if ($trimmed.EndsWith('|')) { $trimmed = $trimmed.Substring(0, $trimmed.Length - 1) }
+    $cells = [System.Collections.Generic.List[string]]::new()
+    $sb = [System.Text.StringBuilder]::new()
+    $escaped = $false
+    for ($i = 0; $i -lt $trimmed.Length; $i++) {
+        $ch = $trimmed[$i]
+        if ($escaped) {
+            [void]$sb.Append($ch)
+            $escaped = $false
+            continue
+        }
+        if ($ch -eq '\') {
+            $escaped = $true
+            [void]$sb.Append($ch)
+            continue
+        }
+        if ($ch -eq '|') {
+            $cells.Add($sb.ToString().Trim())
+            [void]$sb.Clear()
+            continue
+        }
+        [void]$sb.Append($ch)
+    }
+    $cells.Add($sb.ToString().Trim())
+    return $cells.ToArray()
+}
+
+function Test-MarkdownSeparatorRow([string]$Line) {
+    return ($Line -match '^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$')
+}
+
 function Test-JavaClassName([string]$Name) {
     if ([string]::IsNullOrWhiteSpace($Name)) { return $false }
     return ($Name -match '^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)+$')
+}
+
+function Test-HexModuleId([string]$Value) {
+    if ([string]::IsNullOrWhiteSpace($Value)) { return $false }
+    return ($Value -match '^0x[0-9a-fA-F]+$')
 }
 
 function Test-PositiveInt([object]$Value) {
@@ -48,7 +115,84 @@ function Test-PositiveInt([object]$Value) {
     return $false
 }
 
-function Assert-ValidDesignContract([string]$FilePath, [bool]$RequireTables) {
+function Test-NonNegativeInt([object]$Value) {
+    if ($null -eq $Value) { return $false }
+    if ($Value -is [int] -or $Value -is [long]) {
+        return ([long]$Value -ge 0)
+    }
+    return $false
+}
+
+function Assert-ValidPfsClientSyncContract([string]$RawContent, [string]$FilePath, [bool]$MustRequireSyncColumn) {
+    $lines = Strip-MarkdownFencesOnly -Text $RawContent
+    $foundPfsTable = $false
+    $foundSyncColumn = $false
+    $idx = 0
+
+    while ($idx -lt $lines.Count) {
+        $line = $lines[$idx]
+        if ($line -match '^\s*\|' -and ($idx + 1 -lt $lines.Count) -and (Test-MarkdownSeparatorRow $lines[$idx + 1])) {
+            $headers = Split-MarkdownTableRow $line
+            $dataRows = [System.Collections.Generic.List[string]]::new()
+            $rowIdx = $idx + 2
+            while ($rowIdx -lt $lines.Count -and $lines[$rowIdx] -match '^\s*\|') {
+                $dataRows.Add($lines[$rowIdx])
+                $rowIdx++
+            }
+
+            $pfsRows = [System.Collections.Generic.List[string]]::new()
+            foreach ($dr in $dataRows) {
+                if ($dr -match '^\s*\|\s*`?PFS-\d+`?(?:\s+[^|\r\n]+)?\s*\|') {
+                    $pfsRows.Add($dr)
+                }
+            }
+
+            if ($pfsRows.Count -gt 0) {
+                $foundPfsTable = $true
+                $syncColIdx = -1
+                for ($h = 0; $h -lt $headers.Count; $h++) {
+                    if ($headers[$h] -match '客户端同步契约|同步契约') {
+                        $syncColIdx = $h
+                        break
+                    }
+                }
+
+                if ($syncColIdx -ge 0) {
+                    $foundSyncColumn = $true
+                    foreach ($pfsRow in $pfsRows) {
+                        $cells = Split-MarkdownTableRow $pfsRow
+                        $pfsId = if ($cells.Count -gt 0) { $cells[0] } else { 'PFS-?' }
+                        if ($syncColIdx -ge $cells.Count) {
+                            throw "INVALID_PFS_CLIENT_SYNC_CELL: Row '$pfsId' is missing the client sync contract column cell in $FilePath"
+                        }
+                        $syncCell = $cells[$syncColIdx].Trim(' ', '`')
+                        if ([string]::IsNullOrWhiteSpace($syncCell) -or
+                            $syncCell -match '^(?:-+|N/A|TBD|TODO|无|待定|空)$' -or
+                            $syncCell -match 'TODO_CONTRACT_') {
+                            throw "INVALID_PFS_CLIENT_SYNC_CELL: Row '$pfsId' has empty or placeholder client sync contract '$syncCell' in $FilePath"
+                        }
+                        if ($syncCell -notmatch '(PlayerAllInfo|PlayerLoginResponse|全量|Response|Push|无前端视图)') {
+                            throw "INVALID_PFS_CLIENT_SYNC_CELL: Row '$pfsId' client sync contract '$syncCell' must specify explicit sync mode (PlayerAllInfo/全量/Response/Push/无前端视图) in $FilePath"
+                        }
+                    }
+                } elseif ($MustRequireSyncColumn) {
+                    throw "MISSING_PFS_CLIENT_SYNC_COLUMN: Table PFS-* must declare a '客户端同步契约' column in $FilePath"
+                }
+            }
+
+            $idx = $rowIdx
+            continue
+        }
+        $idx++
+    }
+
+    if ($MustRequireSyncColumn -and (-not $foundPfsTable -or -not $foundSyncColumn)) {
+        throw "MISSING_PFS_CLIENT_SYNC_COLUMN: Structured contract must include a PFS-* table with a valid '客户端同步契约' column in $FilePath"
+    }
+    return $foundSyncColumn
+}
+
+function Assert-ValidDesignContract([string]$FilePath, [bool]$RequireTables, [bool]$ForceClientSync, [bool]$ForceSpecGrill) {
     if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) {
         throw "DESIGN_CONTRACT_NOT_FOUND: $FilePath"
     }
@@ -209,7 +353,127 @@ function Assert-ValidDesignContract([string]$FilePath, [bool]$RequireTables) {
         }
     }
 
-    $effectiveStrict = $RequireTables -or $hasMutationTarget -or $hasDstTarget -or $hasQuintSpec
+    # 4. 可选 pbt-target 元数据校验（第七章 S1/S3 对接 Stateful PBT 与客户端三态预言机）
+    $pbtMatches = [regex]::Matches($stripped, '(?s)<!--\s*pbt-target:(.*?)-->')
+    if ($pbtMatches.Count -gt 1) {
+        throw "DUPLICATE_PBT_TARGET: Found $($pbtMatches.Count) pbt-target blocks in $FilePath (at most 1 allowed)"
+    }
+    $hasPbtTarget = ($pbtMatches.Count -eq 1)
+    $pbtRequireViewOracle = $false
+    if ($hasPbtTarget) {
+        $pbtInner = $pbtMatches[0].Groups[1].Value.Trim()
+        if (($pbtInner -match '[\r\n]') -or -not ($pbtInner.StartsWith('{') -and $pbtInner.EndsWith('}'))) {
+            throw "INVALID_PBT_TARGET_FORMAT: pbt-target must be a single-line JSON object in $FilePath"
+        }
+        $pbtParsed = $null
+        try {
+            $pbtParsed = ConvertFrom-Json -InputObject $pbtInner -ErrorAction Stop
+        } catch {
+            throw "INVALID_PBT_TARGET_JSON: $FilePath -> $($_.Exception.Message)"
+        }
+        if ($null -eq $pbtParsed.PSObject.Properties['testClasses'] -or -not ($pbtParsed.testClasses -is [array]) -or $pbtParsed.testClasses.Count -eq 0) {
+            throw "INVALID_PBT_TEST_CLASSES: pbt-target.testClasses must be a non-empty string array of Java FQCNs in $FilePath"
+        }
+        foreach ($pcls in $pbtParsed.testClasses) {
+            if (-not ($pcls -is [string]) -or -not (Test-JavaClassName $pcls) -or $pcls -match 'TODO_CONTRACT_') {
+                throw "INVALID_PBT_TEST_CLASS_ITEM: '$pcls' is not a valid concrete Java FQCN in $FilePath"
+            }
+        }
+        if (-not (Test-PositiveInt $pbtParsed.minTrials)) {
+            throw "INVALID_PBT_MIN_TRIALS: pbt-target.minTrials must be a positive integer in $FilePath"
+        }
+        if (-not (Test-PositiveInt $pbtParsed.stepsPerTrial)) {
+            throw "INVALID_PBT_STEPS_PER_TRIAL: pbt-target.stepsPerTrial must be a positive integer in $FilePath"
+        }
+        if ($null -ne $pbtParsed.PSObject.Properties['requireClientViewOracle']) {
+            if (-not ($pbtParsed.requireClientViewOracle -is [bool])) {
+                throw "INVALID_PBT_REQUIRE_VIEW_ORACLE: pbt-target.requireClientViewOracle must be boolean in $FilePath"
+            }
+            $pbtRequireViewOracle = [bool]$pbtParsed.requireClientViewOracle
+        }
+    }
+
+    # 5. 可选 exploit-target 元数据校验（第七章 S1/S3/S5 对接八大攻击向量红队探针）
+    $exploitMatches = [regex]::Matches($stripped, '(?s)<!--\s*exploit-target:(.*?)-->')
+    if ($exploitMatches.Count -gt 1) {
+        throw "DUPLICATE_EXPLOIT_TARGET: Found $($exploitMatches.Count) exploit-target blocks in $FilePath (at most 1 allowed)"
+    }
+    $hasExploitTarget = ($exploitMatches.Count -eq 1)
+    if ($hasExploitTarget) {
+        $expInner = $exploitMatches[0].Groups[1].Value.Trim()
+        if (($expInner -match '[\r\n]') -or -not ($expInner.StartsWith('{') -and $expInner.EndsWith('}'))) {
+            throw "INVALID_EXPLOIT_TARGET_FORMAT: exploit-target must be a single-line JSON object in $FilePath"
+        }
+        $expParsed = $null
+        try {
+            $expParsed = ConvertFrom-Json -InputObject $expInner -ErrorAction Stop
+        } catch {
+            throw "INVALID_EXPLOIT_TARGET_JSON: $FilePath -> $($_.Exception.Message)"
+        }
+        if ($null -eq $expParsed.PSObject.Properties['moduleIds'] -or -not ($expParsed.moduleIds -is [array]) -or $expParsed.moduleIds.Count -eq 0) {
+            throw "INVALID_EXPLOIT_MODULE_IDS: exploit-target.moduleIds must be a non-empty hex module ID string array in $FilePath"
+        }
+        foreach ($emid in $expParsed.moduleIds) {
+            if (-not ($emid -is [string]) -or -not (Test-HexModuleId $emid) -or $emid -match 'TODO_CONTRACT_') {
+                throw "INVALID_EXPLOIT_MODULE_ID_ITEM: '$emid' must be a hex module ID like '0x15' in $FilePath"
+            }
+        }
+        if ($null -eq $expParsed.PSObject.Properties['fuzzerTestClasses'] -or -not ($expParsed.fuzzerTestClasses -is [array]) -or $expParsed.fuzzerTestClasses.Count -eq 0) {
+            throw "INVALID_EXPLOIT_FUZZER_CLASSES: exploit-target.fuzzerTestClasses must be a non-empty string array of Java FQCNs in $FilePath"
+        }
+        foreach ($fcls in $expParsed.fuzzerTestClasses) {
+            if (-not ($fcls -is [string]) -or -not (Test-JavaClassName $fcls) -or $fcls -match 'TODO_CONTRACT_') {
+                throw "INVALID_EXPLOIT_FUZZER_CLASS_ITEM: '$fcls' is not a valid concrete Java FQCN in $FilePath"
+            }
+        }
+        if ($null -eq $expParsed.PSObject.Properties['vectors'] -or -not ($expParsed.vectors -is [array]) -or $expParsed.vectors.Count -eq 0) {
+            throw "INVALID_EXPLOIT_VECTORS: exploit-target.vectors must be a non-empty array of EXP-01..EXP-08 in $FilePath"
+        }
+        $seenVecs = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($v in $expParsed.vectors) {
+            if (-not ($v -is [string]) -or -not $allowedExploitVectors.Contains($v)) {
+                throw "INVALID_EXPLOIT_VECTOR_ITEM: '$v' is not in allowed EXP-01..EXP-08 list in $FilePath"
+            }
+            if (-not $seenVecs.Add($v)) {
+                throw "DUPLICATE_EXPLOIT_VECTOR_ITEM: Duplicate exploit vector '$v' in $FilePath"
+            }
+        }
+    }
+
+    # 6. 可选 spec-grill 审批前反诘留痕元数据校验
+    $grillMatches = [regex]::Matches($stripped, '(?s)<!--\s*spec-grill:(.*?)-->')
+    if ($grillMatches.Count -gt 1) {
+        throw "DUPLICATE_SPEC_GRILL: Found $($grillMatches.Count) spec-grill blocks in $FilePath (at most 1 allowed)"
+    }
+    $hasSpecGrill = ($grillMatches.Count -eq 1)
+    if ($hasSpecGrill) {
+        $gInner = $grillMatches[0].Groups[1].Value.Trim()
+        if (($gInner -match '[\r\n]') -or -not ($gInner.StartsWith('{') -and $gInner.EndsWith('}'))) {
+            throw "INVALID_SPEC_GRILL_FORMAT: spec-grill must be a single-line JSON object in $FilePath"
+        }
+        $gParsed = $null
+        try {
+            $gParsed = ConvertFrom-Json -InputObject $gInner -ErrorAction Stop
+        } catch {
+            throw "INVALID_SPEC_GRILL_JSON: $FilePath -> $($_.Exception.Message)"
+        }
+        if (-not (Test-PositiveInt $gParsed.checkedItems) -or [long]$gParsed.checkedItems -ne 10) {
+            throw "INVALID_SPEC_GRILL_CHECKED_ITEMS: spec-grill.checkedItems must equal 10 (all 10 checklist dimensions screened) in $FilePath"
+        }
+        if (-not (Test-NonNegativeInt $gParsed.resolvedQuestions)) {
+            throw "INVALID_SPEC_GRILL_RESOLVED_QUESTIONS: spec-grill.resolvedQuestions must be a non-negative integer in $FilePath"
+        }
+        if ($null -eq $gParsed.PSObject.Properties['status'] -or -not ($gParsed.status -is [string]) -or ($gParsed.status -ne 'PASSED')) {
+            throw "INVALID_SPEC_GRILL_STATUS: spec-grill.status must be 'PASSED' in $FilePath"
+        }
+    } elseif ($ForceSpecGrill) {
+        throw "MISSING_SPEC_GRILL_METADATA: Required <!-- spec-grill: {...} --> block not found in $FilePath"
+    }
+
+    $mustRequireClientSync = $ForceClientSync -or $pbtRequireViewOracle -or $hasExploitTarget
+    $effectiveStrict = $RequireTables -or $hasMutationTarget -or $hasDstTarget -or $hasQuintSpec -or $hasPbtTarget -or $hasExploitTarget -or $ForceClientSync
+    $clientSyncVerified = $false
+
     if ($effectiveStrict) {
         if ($rawContent -match 'TODO_CONTRACT_[A-Za-z0-9_\p{L}]+') {
             throw "UNRESOLVED_CONTRACT_PLACEHOLDER: Found unresolved TODO_CONTRACT_* placeholder in $FilePath"
@@ -224,13 +488,19 @@ function Assert-ValidDesignContract([string]$FilePath, [bool]$RequireTables) {
         if ($rawContent -notmatch '(?m)^\s*\|\s*`?PFS-\d+`?(?:\s+[^|\r\n]+)?\s*\|') {
             throw "MISSING_PERSISTENCE_SEMANTICS_ROW: Structured contract must contain at least one '| PFS-01 | ... |' table row in $FilePath"
         }
+        $clientSyncVerified = Assert-ValidPfsClientSyncContract -RawContent $rawContent -FilePath $FilePath -MustRequireSyncColumn $mustRequireClientSync
     }
+
     return [pscustomobject]@{
-        Path              = $FilePath
-        HasMutationTarget = $hasMutationTarget
-        HasDstTarget      = $hasDstTarget
-        HasQuintSpec      = $hasQuintSpec
-        TablesVerified    = $effectiveStrict
+        Path               = $FilePath
+        HasMutationTarget  = $hasMutationTarget
+        HasDstTarget       = $hasDstTarget
+        HasQuintSpec       = $hasQuintSpec
+        HasPbtTarget       = $hasPbtTarget
+        HasExploitTarget   = $hasExploitTarget
+        HasSpecGrill       = $hasSpecGrill
+        ClientSyncVerified = $clientSyncVerified
+        TablesVerified     = $effectiveStrict
     }
 }
 
@@ -249,10 +519,12 @@ if (-not [string]::IsNullOrWhiteSpace($ContractPath)) {
 
 $verifiedCount = 0
 $strictCount = 0
+$clientSyncCount = 0
 foreach ($target in $targets) {
-    $res = Assert-ValidDesignContract -FilePath $target -RequireTables $StrictStructuredTables.IsPresent
+    $res = Assert-ValidDesignContract -FilePath $target -RequireTables $StrictStructuredTables.IsPresent -ForceClientSync $RequireClientSyncContract.IsPresent -ForceSpecGrill $RequireSpecGrill.IsPresent
     $verifiedCount++
     if ($res.TablesVerified) { $strictCount++ }
+    if ($res.ClientSyncVerified) { $clientSyncCount++ }
 }
 
-Write-Output "DESIGN_CONTRACT_CHECK_PASS: scanned=$verifiedCount strictVerified=$strictCount"
+Write-Output "DESIGN_CONTRACT_CHECK_PASS: scanned=$verifiedCount strictVerified=$strictCount clientSyncVerified=$clientSyncCount"

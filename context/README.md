@@ -40,6 +40,7 @@
 ### 2.2 排查 Bug、测试验证与验收闭环
 | 我现在要做什么 | 优先必读 |
 |---|---|
+| **审批前设计漏洞反诘消歧（`01`/`06` 签字前 10 大边界快筛与同步契约补齐）** | [spec-grill](../skills/spec-grill/SKILL.md)、[design-contract-starter.md](../templates/design-contract-starter.md) |
 | **独立 Bug 排查、疑似误报分诊、三类进程日志定位与 4 个 JUnit 5 最小复现样板** | [debugging-playbook.md](debugging-playbook.md) |
 | **编写模拟客户端场景、使用白盒 SDK、双盲净室测试生成、有状态属性测试（Stateful PBT）或模块双轨验收（CONTRACT + MATRIX_SCAN）** | [client-test.md](client-test.md)、[clean-room-test-generator](../skills/clean-room-test-generator/SKILL.md)、[stateful-pbt-tester](../skills/stateful-pbt-tester/SKILL.md)、[module-acceptance-tester](../skills/module-acceptance-tester/SKILL.md) |
 | **T3/T4 业务调试、测试台生成与全量双轨验收提示词模板** | [gm-acceptance-prompts.md](gm-acceptance-prompts.md) |

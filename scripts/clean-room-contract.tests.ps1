@@ -55,6 +55,89 @@ try {
     $badScoreOut = (& pwsh -NoProfile -File $checkScript -ContractPath $badScoreContract 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0 -and $badScoreOut -match 'INVALID_MIN_MUTATION_SCORE') "Out-of-range minMutationScore must fail: $badScoreOut"
 
+    # 校验 S1 完整七章契约：spec-grill + pbt-target + exploit-target + PFS-* 客户端同步契约列全通过
+    $s1ValidContract = Join-Path $tempRoot 's1_valid_06.md'
+    $s1ValidBody = @'
+# Demo S1 Contract
+<!-- spec-grill: {"checkedItems":10,"resolvedQuestions":3,"status":"PASSED"} -->
+<!-- mutation-target: {"targetClasses":["cn.game.games.net.game.module.shop.ShopHandler"],"testClasses":["cn.game.games.net.game.module.shop.ShopCleanRoomTest"],"acceptanceModuleIds":["0x15"],"minMutationScore":0.85,"enforceZeroCriticalSurvivors":true} -->
+<!-- pbt-target: {"testClasses":["cn.game.games.net.game.module.shop.ShopStatefulPbtTest"],"minTrials":20,"stepsPerTrial":30,"requireClientViewOracle":true} -->
+<!-- exploit-target: {"moduleIds":["0x15"],"fuzzerTestClasses":["cn.game.games.core.guard.exploit.ShopExploitTest"],"vectors":["EXP-01","EXP-02","EXP-03","EXP-08"]} -->
+
+| 编号 | 当前 | 协议 | 前置 | 目标 | 错误码 | 条款 |
+|---|---|---|---|---|---|---|
+| `STM-01` | INIT | ShopBuy | gold>=100 | BOUGHT | 0 | BR-01 |
+
+| ID | 域 | 恒等式 | 入口 | 级别 |
+|---|---|---|---|---|
+| `INV-01` | 资产 | delta == -100 | assertResourceDelta | FATAL |
+
+| ID | 单元 | 模式 | 跨天 | 懒重置 | 故障恢复 | 客户端同步契约 | 冷读 |
+|---|---|---|---|---|---|---|---|
+| `PFS-01` | ShopModule | 定时快照 | 00:00 | 写前自愈 | 快照回滚 | `PlayerAllInfo全量 + 写协议Response回传` | CborSnappyUtil |
+'@
+    [IO.File]::WriteAllText($s1ValidContract, $s1ValidBody, [Text.UTF8Encoding]::new($false))
+    $s1ValidOut = (& pwsh -NoProfile -File $checkScript -ContractPath $s1ValidContract -StrictStructuredTables -RequireClientSyncContract -RequireSpecGrill 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $s1ValidOut -match 'DESIGN_CONTRACT_CHECK_PASS:.*clientSyncVerified=1') "Valid S1 contract with client sync & spec-grill should pass: $s1ValidOut"
+
+    # 反例：历史 7 列契约（无客户端同步契约列）在 -RequireClientSyncContract 下硬拦截
+    $noSyncColOut = (& pwsh -NoProfile -File $checkScript -ContractPath $validContract -StrictStructuredTables -RequireClientSyncContract 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $noSyncColOut -match 'MISSING_PFS_CLIENT_SYNC_COLUMN') "Missing client sync column must fail under -RequireClientSyncContract: $noSyncColOut"
+
+    # 反例：声明了 pbt-target(requireClientViewOracle=true) 但删除客户端同步契约列必须自动拦截
+    $pbtNoSyncFile = Join-Path $tempRoot 'pbt_no_sync_06.md'
+    $pbtNoSyncBody = ($validBody -replace '# Demo Contract', "# Demo Contract`n<!-- pbt-target: {`"testClasses`":[`"cn.game.games.net.game.module.shop.ShopStatefulPbtTest`"],`"minTrials`":20,`"stepsPerTrial`":30,`"requireClientViewOracle`":true} -->")
+    [IO.File]::WriteAllText($pbtNoSyncFile, $pbtNoSyncBody, [Text.UTF8Encoding]::new($false))
+    $pbtNoSyncOut = (& pwsh -NoProfile -File $checkScript -ContractPath $pbtNoSyncFile 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $pbtNoSyncOut -match 'MISSING_PFS_CLIENT_SYNC_COLUMN') "pbt-target with requireClientViewOracle=true must require client sync column: $pbtNoSyncOut"
+
+    # 反例：客户端同步契约列为占位符“待定”或缺少明确同步口径必须硬拦截
+    $badSyncPlaceholder = Join-Path $tempRoot 'bad_sync_placeholder_06.md'
+    [IO.File]::WriteAllText($badSyncPlaceholder, ($s1ValidBody -replace '`PlayerAllInfo全量 \+ 写协议Response回传`', '待定'), [Text.UTF8Encoding]::new($false))
+    $badSyncPlaceholderOut = (& pwsh -NoProfile -File $checkScript -ContractPath $badSyncPlaceholder 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $badSyncPlaceholderOut -match 'INVALID_PFS_CLIENT_SYNC_CELL') "Placeholder client sync cell must fail: $badSyncPlaceholderOut"
+
+    $badSyncVague = Join-Path $tempRoot 'bad_sync_vague_06.md'
+    [IO.File]::WriteAllText($badSyncVague, ($s1ValidBody -replace '`PlayerAllInfo全量 \+ 写协议Response回传`', '同步给客户端'), [Text.UTF8Encoding]::new($false))
+    $badSyncVagueOut = (& pwsh -NoProfile -File $checkScript -ContractPath $badSyncVague 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $badSyncVagueOut -match 'INVALID_PFS_CLIENT_SYNC_CELL') "Vague client sync cell without explicit mode must fail: $badSyncVagueOut"
+
+    # 反例：pbt-target 非法 minTrials
+    $badPbtTrials = Join-Path $tempRoot 'bad_pbt_trials_06.md'
+    [IO.File]::WriteAllText($badPbtTrials, ($s1ValidBody -replace '"minTrials":20', '"minTrials":0'), [Text.UTF8Encoding]::new($false))
+    $badPbtTrialsOut = (& pwsh -NoProfile -File $checkScript -ContractPath $badPbtTrials 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $badPbtTrialsOut -match 'INVALID_PBT_MIN_TRIALS') "Non-positive minTrials must fail: $badPbtTrialsOut"
+
+    # 反例：exploit-target 非法模块号、未知向量与重复向量
+    $badExpMod = Join-Path $tempRoot 'bad_exp_mod_06.md'
+    [IO.File]::WriteAllText($badExpMod, ($s1ValidBody -replace '"moduleIds":\["0x15"\]', '"moduleIds":["15"]'), [Text.UTF8Encoding]::new($false))
+    $badExpModOut = (& pwsh -NoProfile -File $checkScript -ContractPath $badExpMod 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $badExpModOut -match 'INVALID_EXPLOIT_MODULE_ID_ITEM') "Non-hex moduleId in exploit-target must fail: $badExpModOut"
+
+    $badExpVec = Join-Path $tempRoot 'bad_exp_vec_06.md'
+    [IO.File]::WriteAllText($badExpVec, ($s1ValidBody -replace '"EXP-08"', '"EXP-99"'), [Text.UTF8Encoding]::new($false))
+    $badExpVecOut = (& pwsh -NoProfile -File $checkScript -ContractPath $badExpVec 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $badExpVecOut -match 'INVALID_EXPLOIT_VECTOR_ITEM') "Unknown exploit vector must fail: $badExpVecOut"
+
+    $dupExpVec = Join-Path $tempRoot 'dup_exp_vec_06.md'
+    [IO.File]::WriteAllText($dupExpVec, ($s1ValidBody -replace '"EXP-08"', '"EXP-01"'), [Text.UTF8Encoding]::new($false))
+    $dupExpVecOut = (& pwsh -NoProfile -File $checkScript -ContractPath $dupExpVec 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $dupExpVecOut -match 'DUPLICATE_EXPLOIT_VECTOR_ITEM') "Duplicate exploit vector must fail: $dupExpVecOut"
+
+    # 反例：spec-grill 检查数不足 10 / 状态非 PASSED / -RequireSpecGrill 缺失块
+    $badGrillCount = Join-Path $tempRoot 'bad_grill_count_06.md'
+    [IO.File]::WriteAllText($badGrillCount, ($s1ValidBody -replace '"checkedItems":10', '"checkedItems":9'), [Text.UTF8Encoding]::new($false))
+    $badGrillCountOut = (& pwsh -NoProfile -File $checkScript -ContractPath $badGrillCount 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $badGrillCountOut -match 'INVALID_SPEC_GRILL_CHECKED_ITEMS') "spec-grill checkedItems != 10 must fail: $badGrillCountOut"
+
+    $badGrillStatus = Join-Path $tempRoot 'bad_grill_status_06.md'
+    [IO.File]::WriteAllText($badGrillStatus, ($s1ValidBody -replace '"status":"PASSED"', '"status":"DRAFT"'), [Text.UTF8Encoding]::new($false))
+    $badGrillStatusOut = (& pwsh -NoProfile -File $checkScript -ContractPath $badGrillStatus 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $badGrillStatusOut -match 'INVALID_SPEC_GRILL_STATUS') "spec-grill status != PASSED must fail: $badGrillStatusOut"
+
+    $missingGrillOut = (& pwsh -NoProfile -File $checkScript -ContractPath $validContract -RequireSpecGrill 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $missingGrillOut -match 'MISSING_SPEC_GRILL_METADATA') "Missing spec-grill block must fail under -RequireSpecGrill: $missingGrillOut"
+
     # 校验 invoke-clean-room-sandbox.ps1 针对本平台特性 CleanRoomMutationPlatform 的真实物理隔离导出
     $sandboxDir = Join-Path $tempRoot 'sandbox-instance'
     $prepOut = (& pwsh -NoProfile -File $sandboxScript -Action Prepare -Feature 'CleanRoomMutationPlatform' -SandboxPath $sandboxDir -ProtoFilter @('ItemMsg.proto') -ConfigFilter @('ItemConfig.java') -StrictContract 2>&1) | Out-String
