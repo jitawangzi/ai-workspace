@@ -39,7 +39,7 @@ function Test-DstContractRegression {
         Assert-DstCheck ($LASTEXITCODE -eq 0 -and $formalOut -match 'QUINT_CHECK_PASS' -and $formalOut -match 'invariants=5') "Formal cross_server_idempotent_transfer.qnt must pass with 5 invariants: $formalOut"
 
         $byContractOut = (& pwsh -NoProfile -File $quintScript -ContractPath $platformContract 2>&1) | Out-String
-        Assert-DstCheck ($LASTEXITCODE -eq 0 -and $byContractOut -match 'QUINT_CHECK_PASS' -and $byContractOut -match 'invariants=4') "check-quint-spec.ps1 -ContractPath must pass on platform 06_design_contract.md: $byContractOut"
+        Assert-DstCheck ($LASTEXITCODE -eq 0 -and $byContractOut -match 'QUINT_CHECK_PASS' -and $byContractOut -match 'invariants=5') "check-quint-spec.ps1 -ContractPath must pass on platform 06_design_contract.md: $byContractOut"
 
         # 验证离线披露与 -RequireCli Fail-Closed 行为（与脚本一致通过 quint --version 退出码探测）
         $hasQuintCli = Test-QuintCliUsable
