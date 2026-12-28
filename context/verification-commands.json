@@ -159,7 +159,8 @@
         "TC-SPT-04",
         "TC-SPT-05",
         "TC-SPT-06",
-        "TC-SPT-07"
+        "TC-SPT-07",
+        "TC-SPT-08"
       ],
       "timeoutSeconds": 1800
     },
