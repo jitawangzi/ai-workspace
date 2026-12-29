@@ -31,6 +31,44 @@ $ErrorActionPreference = 'Stop'
 $aiRoot = Split-Path -Parent $PSScriptRoot
 $hostRoot = Split-Path -Parent $aiRoot
 
+function Strip-MarkdownCodeBlocks([string]$Text) {
+    $lines = $Text -split "`r?`n"
+    $clean = [System.Collections.Generic.List[string]]::new()
+    $inFence = $false
+    $fenceChar = ''
+    $fenceLen = 0
+    foreach ($line in $lines) {
+        if (-not $inFence) {
+            if ($line -match '^\s{0,3}(`{3,}|~{3,})') {
+                $marker = $Matches[1]
+                $fc = $marker.Substring(0, 1)
+                $rest = $line.Substring($line.IndexOf($marker) + $marker.Length)
+                if ($fc -eq '`' -and $rest -match '`') {
+                    $clean.Add($line)
+                    continue
+                }
+                $inFence = $true
+                $fenceChar = $fc
+                $fenceLen = $marker.Length
+                continue
+            }
+            $clean.Add($line)
+        } else {
+            if ($line -match ('^\s{0,3}(' + [regex]::Escape($fenceChar) + '{' + $fenceLen + ',})\s*$')) {
+                $inFence = $false
+                $fenceChar = ''
+                $fenceLen = 0
+            }
+        }
+    }
+    $joined = $clean -join "`n"
+    return [regex]::Replace($joined, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
+}
+
+if (-not [string]::IsNullOrWhiteSpace($Feature) -and ($Feature -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]*$')) {
+    throw "INVALID_MUTATION_FEATURE_NAME: -Feature '$Feature' must be a single alphanumeric feature directory name without path separators"
+}
+
 Push-Location $hostRoot
 try {
     if (-not $SkipCompile.IsPresent) {
@@ -58,7 +96,11 @@ try {
     $effZeroCritical = (-not $AllowCriticalSurvivors.IsPresent)
 
     if (-not [string]::IsNullOrWhiteSpace($Feature)) {
-        $contractPath = Join-Path $hostRoot ".ai-specs/features/$Feature/06_design_contract.md"
+        $featuresRoot = [IO.Path]::GetFullPath((Join-Path $hostRoot '.ai-specs/features')).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+        $contractPath = [IO.Path]::GetFullPath((Join-Path $hostRoot ".ai-specs/features/$Feature/06_design_contract.md"))
+        if (-not $contractPath.StartsWith($featuresRoot, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "INVALID_MUTATION_FEATURE_PATH: resolved contract '$contractPath' escapes .ai-specs/features"
+        }
         & pwsh -NoProfile -File './.ai-workspace/scripts/check-design-contract.ps1' `
             -ContractPath $contractPath `
             -StrictStructuredTables
@@ -66,7 +108,8 @@ try {
             exit $LASTEXITCODE
         }
         $raw = [IO.File]::ReadAllText($contractPath, [Text.Encoding]::UTF8)
-        $m = [regex]::Match($raw, '<!--\s*mutation-target:\s*(\{[^\r\n]*\})\s*-->')
+        $stripped = Strip-MarkdownCodeBlocks -Text $raw
+        $m = [regex]::Match($stripped, '<!--\s*mutation-target:\s*(\{[^\r\n]*?\})\s*-->')
         if (-not $m.Success -and [string]::IsNullOrWhiteSpace($effTargets)) {
             throw "MUTATION_TARGET_MISSING: No <!-- mutation-target: {...} --> declared in $contractPath and -TargetClasses not provided"
         }

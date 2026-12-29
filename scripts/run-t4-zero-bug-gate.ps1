@@ -85,11 +85,18 @@ function Resolve-TargetContract {
         if (-not (Test-Path -LiteralPath $resolved -PathType Leaf)) {
             throw "T4_GATE_CONTRACT_MISSING: Specified contract path does not exist: '$resolved'"
         }
-        $derivedFeature = if (-not [string]::IsNullOrWhiteSpace($Feature)) { $Feature.Trim() } else { Split-Path -Leaf (Split-Path -Parent $resolved) }
+        $parentDir = Split-Path -Parent $resolved
+        $parentFeature = Split-Path -Leaf $parentDir
+        $derivedFeature = if (-not [string]::IsNullOrWhiteSpace($Feature)) { $Feature.Trim() } else { $parentFeature }
+        $isCanonicalHostSpec = $false
+        if ($derivedFeature -match '^[A-Za-z0-9][A-Za-z0-9_-]*$') {
+            $canonicalPath = [IO.Path]::GetFullPath((Join-Path $hostRoot ".ai-specs/features/$derivedFeature/06_design_contract.md"))
+            $isCanonicalHostSpec = $resolved.Equals($canonicalPath, [System.StringComparison]::OrdinalIgnoreCase)
+        }
         return [pscustomobject]@{
             ContractPath   = $resolved
             FeatureName    = $derivedFeature
-            IsHostSpecPath = $resolved.StartsWith($hostSpecsFeaturesPrefix, [System.StringComparison]::OrdinalIgnoreCase)
+            IsHostSpecPath = $isCanonicalHostSpec
         }
     }
 
@@ -116,10 +123,16 @@ function Resolve-TargetContract {
     if (-not (Test-Path -LiteralPath $fromEnv -PathType Leaf)) {
         throw "T4_GATE_CONTRACT_MISSING: 未找到设计契约文件 '$fromEnv'。"
     }
+    $envFeature = Split-Path -Leaf $specDir
+    $isEnvCanonicalHostSpec = $false
+    if ($envFeature -match '^[A-Za-z0-9][A-Za-z0-9_-]*$') {
+        $canonicalEnvPath = [IO.Path]::GetFullPath((Join-Path $hostRoot ".ai-specs/features/$envFeature/06_design_contract.md"))
+        $isEnvCanonicalHostSpec = $fromEnv.Equals($canonicalEnvPath, [System.StringComparison]::OrdinalIgnoreCase)
+    }
     return [pscustomobject]@{
         ContractPath   = $fromEnv
-        FeatureName    = Split-Path -Leaf $specDir
-        IsHostSpecPath = $fromEnv.StartsWith($hostSpecsFeaturesPrefix, [System.StringComparison]::OrdinalIgnoreCase)
+        FeatureName    = $envFeature
+        IsHostSpecPath = $isEnvCanonicalHostSpec
     }
 }
 

@@ -33,13 +33,30 @@ function Strip-MarkdownCodeBlocks([string]$Text) {
     $lines = $Text -split "`r?`n"
     $clean = [System.Collections.Generic.List[string]]::new()
     $inFence = $false
+    $fenceChar = ''
+    $fenceLen = 0
     foreach ($line in $lines) {
-        if ($line -match '^\s*(```|~~~)') {
-            $inFence = -not $inFence
-            continue
-        }
         if (-not $inFence) {
+            if ($line -match '^\s{0,3}(`{3,}|~{3,})') {
+                $marker = $Matches[1]
+                $fc = $marker.Substring(0, 1)
+                $rest = $line.Substring($line.IndexOf($marker) + $marker.Length)
+                if ($fc -eq '`' -and $rest -match '`') {
+                    $clean.Add($line)
+                    continue
+                }
+                $inFence = $true
+                $fenceChar = $fc
+                $fenceLen = $marker.Length
+                continue
+            }
             $clean.Add($line)
+        } else {
+            if ($line -match ('^\s{0,3}(' + [regex]::Escape($fenceChar) + '{' + $fenceLen + ',})\s*$')) {
+                $inFence = $false
+                $fenceChar = ''
+                $fenceLen = 0
+            }
         }
     }
     $joined = $clean -join "`n"

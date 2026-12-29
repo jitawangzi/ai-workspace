@@ -80,14 +80,43 @@ if ($Mode -eq 'Syntax') {
     }
 
     # 2. 宿主根 README / doc / .ai-workspace / .ai-specs 链接与锚点检查（支持可选平级外部目录 dic_generate / configs）
+    function Strip-MarkdownFenceLines([System.Collections.Generic.IEnumerable[string]]$Lines) {
+        $clean = [System.Collections.Generic.List[string]]::new()
+        $inFence = $false
+        $fenceChar = ''
+        $fenceLen = 0
+        foreach ($line in $Lines) {
+            if (-not $inFence) {
+                if ($line -match '^\s{0,3}(`{3,}|~{3,})') {
+                    $marker = $Matches[1]
+                    $fc = $marker.Substring(0, 1)
+                    $rest = $line.Substring($line.IndexOf($marker) + $marker.Length)
+                    if ($fc -eq '`' -and $rest -match '`') {
+                        $clean.Add($line)
+                        continue
+                    }
+                    $inFence = $true
+                    $fenceChar = $fc
+                    $fenceLen = $marker.Length
+                    continue
+                }
+                $clean.Add($line)
+            } else {
+                if ($line -match ('^\s{0,3}(' + [regex]::Escape($fenceChar) + '{' + $fenceLen + ',})\s*$')) {
+                    $inFence = $false
+                    $fenceChar = ''
+                    $fenceLen = 0
+                }
+            }
+        }
+        return $clean
+    }
+
     function Get-MarkdownAnchors([string]$FilePath, [hashtable]$Cache) {
         if ($Cache.ContainsKey($FilePath)) { return $Cache[$FilePath] }
         $anchors = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $counts = @{}
-        $inFence = $false
-        foreach ($line in [IO.File]::ReadLines($FilePath)) {
-            if ($line -match '^\s*(```|~~~)') { $inFence = -not $inFence; continue }
-            if ($inFence) { continue }
+        foreach ($line in (Strip-MarkdownFenceLines ([IO.File]::ReadLines($FilePath)))) {
             if ($line -match '^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$') {
                 $heading = $Matches[1]
                 $heading = [regex]::Replace($heading, '\[([^\]]+)\]\([^)]+\)', '$1')
@@ -128,14 +157,9 @@ if ($Mode -eq 'Syntax') {
         }
     )
     foreach ($document in $documents) {
-        $lines = [IO.File]::ReadLines($document.FullName)
-        $inFence = $false
         $cleanLines = [System.Collections.Generic.List[string]]::new()
-        foreach ($line in $lines) {
-            if ($line -match '^\s*(```|~~~)') { $inFence = -not $inFence; continue }
-            if (-not $inFence) {
-                $cleanLines.Add([regex]::Replace($line, '`+[^`]*`+', ''))
-            }
+        foreach ($line in (Strip-MarkdownFenceLines ([IO.File]::ReadLines($document.FullName)))) {
+            $cleanLines.Add([regex]::Replace($line, '`+[^`]*`+', ''))
         }
         $body = $cleanLines -join "`n"
         foreach ($match in [regex]::Matches($body, '(?<!!)\[[^\]\r\n]+\]\(([^)\r\n]+)\)')) {
@@ -295,18 +319,7 @@ if ($Mode -eq 'Syntax') {
     $featuresRoot = Join-Path $specsRoot 'features'
     if (Test-Path -LiteralPath $featuresRoot -PathType Container) {
         foreach ($contractFile in (Get-ChildItem -LiteralPath $featuresRoot -Recurse -File -Filter '06_design_contract.md' -ErrorAction SilentlyContinue)) {
-            $contractLines = [IO.File]::ReadLines($contractFile.FullName)
-            $cleanContractLines = [System.Collections.Generic.List[string]]::new()
-            $inContractFence = $false
-            foreach ($cline in $contractLines) {
-                if ($cline -match '^\s*(```|~~~)') {
-                    $inContractFence = -not $inContractFence
-                    continue
-                }
-                if (-not $inContractFence) {
-                    $cleanContractLines.Add($cline)
-                }
-            }
+            $cleanContractLines = Strip-MarkdownFenceLines ([IO.File]::ReadLines($contractFile.FullName))
             $rawContract = $cleanContractLines -join "`n"
             # Multi-backtick-aware inline code span stripping (avoids swallowing content between two ``...`` spans)
             $rawContract = [regex]::Replace($rawContract, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')

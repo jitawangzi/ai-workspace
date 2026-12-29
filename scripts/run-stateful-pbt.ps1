@@ -74,8 +74,12 @@ try {
         if ($extraArgs.Count -gt 0) {
             $invokeParams['ExtraArgs'] = $extraArgs.ToArray()
         }
+        $global:LASTEXITCODE = 0
         & './.ai-stack/scripts/run-jvm-tests.ps1' @invokeParams
-        exit $LASTEXITCODE
+        if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
+        exit 0
     }
 
     $targetParams = @{
@@ -88,8 +92,12 @@ try {
     if ($extraArgs.Count -gt 0) {
         $targetParams['ExtraArgs'] = $extraArgs.ToArray()
     }
+    $global:LASTEXITCODE = 0
     & './.ai-stack/scripts/run-jvm-tests.ps1' @targetParams
-    exit $LASTEXITCODE
+    if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+    }
+    exit 0
 } finally {
     Pop-Location
 }

@@ -78,6 +78,12 @@ if (-not [string]::IsNullOrWhiteSpace($Feature) -and ($Feature -notmatch '^[A-Za
     throw "INVALID_DST_FEATURE_NAME: -Feature '$Feature' must be a single alphanumeric feature directory name without path separators"
 }
 
+# 在 Push-Location $hostRoot 之前按调用方工作目录解析相对 -ContractPath，避免非仓库根调用时路径错位
+$preResolvedContractPath = ''
+if (-not [string]::IsNullOrWhiteSpace($ContractPath)) {
+    $preResolvedContractPath = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ContractPath))
+}
+
 Push-Location $hostRoot
 try {
     if (-not $SkipCompile.IsPresent) {
@@ -108,8 +114,9 @@ try {
             Write-Host "[dst-gate] 启用单种子精确重放: -Ddst.replay.seed=$parsedSeed -Ddst.seed=$parsedSeed"
             $jvmParams['ExtraArgs'] = @("-Ddst.replay.seed=$parsedSeed", "-Ddst.seed=$parsedSeed")
         }
+        $global:LASTEXITCODE = 0
         & './.ai-stack/scripts/run-jvm-tests.ps1' @jvmParams
-        if ($LASTEXITCODE -ne 0) {
+        if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
         }
 
@@ -130,8 +137,8 @@ try {
         exit 0
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($ContractPath)) {
-        $featureContract = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ContractPath))
+    if (-not [string]::IsNullOrWhiteSpace($preResolvedContractPath)) {
+        $featureContract = $preResolvedContractPath
         if (-not (Test-Path -LiteralPath $featureContract -PathType Leaf)) {
             throw "DST_CONTRACT_NOT_FOUND: Specified contract path does not exist: '$featureContract'"
         }
@@ -171,8 +178,9 @@ try {
         Write-Host "[dst-gate] 启用单种子精确重放: $($seedProps -join ' ')"
         $featureJvmParams['ExtraArgs'] = $seedProps.ToArray()
     }
+    $global:LASTEXITCODE = 0
     & './.ai-stack/scripts/run-jvm-tests.ps1' @featureJvmParams
-    if ($LASTEXITCODE -ne 0) {
+    if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
 

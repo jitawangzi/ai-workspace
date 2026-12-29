@@ -236,7 +236,40 @@ int a = 1;
     $dottedArgs = Get-Content -LiteralPath $expOnlyCallLog -Raw
     Assert-Check ($dottedArgs -match '-ContractPath' -and $dottedArgs -notmatch '-Feature\s+v1\.0') "External dotted dir must pass -ContractPath without invalid -Feature v1.0: $dottedArgs"
 
-    Write-Output 'T4_ZERO_BUG_GATE_TESTS_PASS: checks=14'
+    # 15. R2-CTL-02 正例：当 -ContractPath 与显式 -Feature（即使该 Feature 是宿主已存在目录）指向不同文件时，IsHostSpecPath 必须为 false：
+    # Gate 2 必须传 -TargetClasses（不得传错配 -Feature），Gate 4/5 必须转发 -ContractPath
+    $mismatchDir = Join-Path $tempRoot 'mismatch-scripts'
+    New-Item -ItemType Directory -Path $mismatchDir -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $mockScriptsDir 'run-arch-guard.ps1') -Destination (Join-Path $mismatchDir 'run-arch-guard.ps1')
+    $mismatchMutLog = Join-Path $tempRoot 'mismatch-mut.log'
+    $mismatchDstLog = Join-Path $tempRoot 'mismatch-dst.log'
+    [IO.File]::WriteAllText((Join-Path $mismatchDir 'run-mutation-gate.ps1'), "param([Parameter(ValueFromRemainingArguments=`$true)][object[]]`$Rest)`nSet-Content -LiteralPath '$mismatchMutLog' -Value (`$Rest -join ' ')`nexit 0", [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $mismatchDir 'run-stateful-pbt.ps1'), $okMutBody, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $mismatchDir 'run-exploit-gate.ps1'), $okMutBody, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $mismatchDir 'run-dst-gate.ps1'), "param([Parameter(ValueFromRemainingArguments=`$true)][object[]]`$Rest)`nSet-Content -LiteralPath '$mismatchDstLog' -Value (`$Rest -join ' ')`nexit 0", [Text.UTF8Encoding]::new($false))
+    $mismatchOut = (& pwsh -NoProfile -File $gateScript -ContractPath $fullContract -Feature 'DeterministicSimulationPlatform' -SkipCompile -ScriptsDir $mismatchDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $mismatchOut -match 'T4_ZERO_BUG_GATE_PASS') "Mismatched -ContractPath and -Feature should forward -ContractPath cleanly: $mismatchOut"
+    $mismatchMutArgs = Get-Content -LiteralPath $mismatchMutLog -Raw
+    Assert-Check ($mismatchMutArgs -match '-TargetClasses' -and $mismatchMutArgs -notmatch '-Feature\s+DeterministicSimulationPlatform') "Gate 2 must use -TargetClasses instead of mismatched -Feature: $mismatchMutArgs"
+    $mismatchDstArgs = Get-Content -LiteralPath $mismatchDstLog -Raw
+    Assert-Check ($mismatchDstArgs -match '-ContractPath') "Gate 4 must forward -ContractPath when IsHostSpecPath is false: $mismatchDstArgs"
+
+    # 16. R2-CTL-03 & R2-CTL-05：run-dst-gate.ps1 从非仓库根 CWD 传入相对 -ContractPath 可正确解析（报 DST_TARGET_MISSING 而非 DST_CONTRACT_NOT_FOUND）；run-mutation-gate.ps1 拒绝路径穿越 -Feature
+    $dstScript = Join-Path $PSScriptRoot 'run-dst-gate.ps1'
+    $relDstOut = ''
+    Push-Location $dottedDir
+    try {
+        $relDstOut = (& pwsh -NoProfile -File $dstScript -ContractPath './06_design_contract.md' -SkipCompile 2>&1) | Out-String
+    } finally {
+        Pop-Location
+    }
+    Assert-Check ($LASTEXITCODE -ne 0 -and $relDstOut -match 'DST_TARGET_MISSING' -and $relDstOut -notmatch 'DST_CONTRACT_NOT_FOUND') "run-dst-gate.ps1 must resolve relative -ContractPath from caller CWD before Push-Location: $relDstOut"
+
+    $mutScript = Join-Path $PSScriptRoot 'run-mutation-gate.ps1'
+    $badMutOut = (& pwsh -NoProfile -File $mutScript -Feature '../escape' -SkipCompile 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $badMutOut -match 'INVALID_MUTATION_FEATURE_NAME') "run-mutation-gate.ps1 must reject path-traversal -Feature: $badMutOut"
+
+    Write-Output 'T4_ZERO_BUG_GATE_TESTS_PASS: checks=16'
 } finally {
     $env:AI_SOP_SPEC_DIR = $savedSpecDir
     if (Test-Path -LiteralPath $tempRoot) {
