@@ -315,6 +315,18 @@
       ],
       "timeoutSeconds": 3600
     },
+    "audit-evidence-check": {
+      "kind": "test",
+      "batch": "audit-evidence-check",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-File",
+        "./.ai-workspace/scripts/check-audit-evidence.ps1",
+        "-RequireAllThreeRoles"
+      ],
+      "timeoutSeconds": 120
+    },
     "live-acceptance": {
       "kind": "test",
       "batch": "live-acceptance",

@@ -84,6 +84,9 @@ try {
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 't4-zero-bug-gate.tests.ps1')
     Assert ($LASTEXITCODE -eq 0) 't4-zero-bug-gate regression tests failed'
 
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'audit-evidence.tests.ps1')
+    Assert ($LASTEXITCODE -eq 0) 'audit-evidence regression tests failed'
+
     # 校验无参 live-acceptance 脚本在缺失/非法 acceptance-target 时严格 fail-closed
     $liveScript = Join-Path $PSScriptRoot 'run-live-module-acceptance.ps1'
     $savedSpecDir = $env:AI_SOP_SPEC_DIR
