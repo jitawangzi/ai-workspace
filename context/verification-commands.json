@@ -10,6 +10,7 @@
     "T4": {
       "requiredBatches": [
         "gm-panel-check",
+        "t4-zero-bug-gate",
         "live-acceptance"
       ]
     }
@@ -302,6 +303,17 @@
         "-StrictCoverage"
       ],
       "timeoutSeconds": 120
+    },
+    "t4-zero-bug-gate": {
+      "kind": "test",
+      "batch": "t4-zero-bug-gate",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-File",
+        "./.ai-workspace/scripts/run-t4-zero-bug-gate.ps1"
+      ],
+      "timeoutSeconds": 3600
     },
     "live-acceptance": {
       "kind": "test",

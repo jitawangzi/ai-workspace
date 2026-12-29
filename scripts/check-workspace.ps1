@@ -207,8 +207,12 @@ if ($Mode -eq 'Syntax') {
     # 4. 验证 Profile 与策略契约
     $profiles = Get-Content -LiteralPath (Join-Path $aiRoot 'context/verification-commands.json') -Raw | ConvertFrom-Json
     Assert-Contract ($profiles.tierGates -and $profiles.tierGates.T4 -and @($profiles.tierGates.T4.requiredBatches).Count -gt 0) 'Host verification-commands.json must declare non-empty tierGates.T4.requiredBatches'
+    foreach ($reqBatch in @('gm-panel-check', 't4-zero-bug-gate', 'live-acceptance')) {
+        Assert-Contract ($profiles.tierGates.T4.requiredBatches -contains $reqBatch) "Host tierGates.T4.requiredBatches must include '$reqBatch'"
+    }
     Assert-Contract (($profiles.commands.compile.arguments -join ' ') -match 'mvn.*compile') 'Java compile profile must invoke Maven'
     Assert-Contract (($profiles.commands.'java-unit-smoke'.arguments -join ' ') -match 'run-(?:jvm|java)-tests\.ps1.*core.*TagManagerTest') 'Java smoke profile must execute actual selected JUnit tests'
+    Assert-Contract ($null -ne $profiles.commands.'t4-zero-bug-gate' -and $profiles.commands.'t4-zero-bug-gate'.batch -eq 't4-zero-bug-gate' -and (($profiles.commands.'t4-zero-bug-gate'.arguments -join ' ') -match 'run-t4-zero-bug-gate\.ps1')) 'Host verification-commands.json must map t4-zero-bug-gate Profile to run-t4-zero-bug-gate.ps1'
     Assert-Contract ($null -ne $profiles.commands.'live-acceptance' -and $profiles.commands.'live-acceptance'.batch -eq 'live-acceptance') 'Host verification-commands.json must map live-acceptance Profile for T4 gate'
 
     $hostPolicy = Get-Content -LiteralPath (Join-Path $aiRoot 'context/project-policy.json') -Raw | ConvertFrom-Json

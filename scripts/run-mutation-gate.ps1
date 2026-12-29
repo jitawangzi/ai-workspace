@@ -23,7 +23,8 @@ param(
     [int]$MaxMutantsPerClass = 0,
     [string]$ReportPath = '',
     [switch]$AllowCriticalSurvivors,
-    [switch]$RequireCleanRoom
+    [switch]$RequireCleanRoom,
+    [switch]$SkipCompile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,10 +33,12 @@ $hostRoot = Split-Path -Parent $aiRoot
 
 Push-Location $hostRoot
 try {
-    Write-Host '[mutation-gate] 执行全工程生产代码编译...'
-    & mvn -B '-DskipTests' compile
-    if ($LASTEXITCODE -ne 0) {
-        exit $LASTEXITCODE
+    if (-not $SkipCompile.IsPresent) {
+        Write-Host '[mutation-gate] 执行全工程生产代码编译...'
+        & mvn -B '-DskipTests' compile
+        if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
     }
 
     $isTargetedMode = (-not [string]::IsNullOrWhiteSpace($Feature)) -or (-not [string]::IsNullOrWhiteSpace($TargetClasses))

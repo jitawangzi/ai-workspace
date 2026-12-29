@@ -9,7 +9,7 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
 > - 本 Skill 属于当前游戏服务端宿主工程专属工作流编排，**唯一真源位于 `.ai-workspace/skills/feature-acceptance-gate/SKILL.md`**（随 `.ai-workspace.git` 版本控制，通过官方安装器投影至 `.agents/skills/` 与 `.claude/skills/`）；通用双轨验收方法论（`CONTRACT + MATRIX_SCAN`、靶点声明、`SPEC_CODE_MISMATCH` 三级裁决与 2/3/0 轮熔断）继承自第 2 层 [dual-track-acceptance](../../../.ai-stack/skills/dual-track-acceptance/SKILL.md)，**不修改 `.ai-sop/` 与 `.ai-stack/` 只读治理层**，严禁直接手改投影目录。
 > - 本 Skill 在上层组合编排 [feature-test-panel-generator](../feature-test-panel-generator/SKILL.md)（步骤 3：业务功能测试台）与 [module-acceptance-tester](../module-acceptance-tester/SKILL.md)（步骤 4：契约 + 100% 正式配表真服验收），同时**完全保留两个底层 Skill 的独立手动调用能力**。
 > - **SOP 档位纪律与引擎级 T4 硬门禁**（遵循宿主根目录 `AGENTS.md`）：
->   - **模式 A（原生 `T4` 全流程闭环）**：当人工明确选择 **`-Tier T4`（配 `-UserRequest` 原话）** 启动任务时，任务完整继承 `T3` 的设计审批、基线、影响分析、覆盖矩阵与独立审核门禁，且 `.ai-sop` 引擎会在 `VerifyCompletion` / `Task Complete` 阶段**物理校验**宿主 `.ai-workspace/context/verification-commands.json` 中声明的 `tierGates.T4.requiredBatches`（当前为 `gm-panel-check` 与 `live-acceptance`）均存在**当前工作区输入摘要下最新、稳定、`PASSED`（`exitCode=0`）** 的运行记录；任一必过批次缺失、失败或改代码后过期都会直接在引擎层阻断 `Complete`。
+>   - **模式 A（原生 `T4` 全流程闭环）**：当人工明确选择 **`-Tier T4`（配 `-UserRequest` 原话）** 启动任务时，任务完整继承 `T3` 的设计审批、基线、影响分析、覆盖矩阵与独立审核门禁，且 `.ai-sop` 引擎会在 `VerifyCompletion` / `Task Complete` 阶段**物理校验**宿主 `.ai-workspace/context/verification-commands.json` 中声明的 `tierGates.T4.requiredBatches`（当前为 `gm-panel-check`、`t4-zero-bug-gate` 与 `live-acceptance`）均存在**当前工作区输入摘要下最新、稳定、`PASSED`（`exitCode=0`）** 的运行记录；任一必过批次缺失、失败或改代码后过期都会直接在引擎层阻断 `Complete`。
 >   - **模式 B（独立后置验收）**：对存量或已开发的 `<FeatureName>` / `<ModuleId>` 单独发起测试验收时，**默认按 SOP `T2` 执行**（不自行升降档，不强加冗余设计审批）。
 
 ---
@@ -71,7 +71,11 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
      ```powershell
      & ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Kind test -Batch module-acceptance-<moduleKey> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-stack/scripts/run-jvm-tests.ps1','-Project','game','-Test','<Feature>ModuleAcceptanceTest') -TimeoutSeconds 1800
      ```
-   - 执行真服集群全量扫描（若 `06_design_contract.md` 已声明 `<!-- mutation-target: {...} -->`，在进入真服扫描前同步执行 `& ./ai-sop.ps1 Task -Operation Run ... -Kind test -Batch mutation-gate-<moduleKey> -Executable pwsh -Arguments @('-NoProfile','-File','./.ai-workspace/scripts/run-mutation-gate.ps1','-Feature','<Feature>') -TimeoutSeconds 1800`，确保双盲契约测试与双轨套件已 100% 杀死全部高危扣费/发奖/守卫/持久化变异体，详见 [clean-room-test-generator](../clean-room-test-generator/SKILL.md)；状态机密集型玩法按需叠加基于 `PlayerStatefulTestBase` 的长序列轰炸 `run-stateful-pbt.ps1`，详见 [stateful-pbt-tester](../stateful-pbt-tester/SKILL.md)）：
+   - **执行 T4 动态分级零缺陷聚合门禁（原生 `T4` 必过批次 `t4-zero-bug-gate`）**：自动核验 `06_design_contract.md` 三表与 `PFS-*` 客户端同步契约列、必跑 `arch-guard` 与 `mutation-gate`（强制 `enforceZeroCriticalSurvivors=true` 零高危存活），并按契约特征自动串联 `stateful-pbt`（多状态/跨周期契约强制要求 `pbt-target`）、`dst-gate` / `quint-spec`（跨服/异步锁契约强制要求）及可选 `exploit-target`：
+     ```powershell
+     pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile t4-zero-bug-gate
+     ```
+   - 执行真服集群全量扫描：
      - **原生 `T4`（推荐无参命名 Profile，防绕过门禁）**：确认 `06_design_contract.md` 已包含单行 `<!-- acceptance-target: {"moduleIds":["0x.."],"expectedPanelFiles":["<panel-id>.html"],"includeLogin":false} -->`，直接运行命名 Profile：
        ```powershell
        pwsh -NoProfile -File ./ai-sop.ps1 Task -Operation Run -Feature <Feature> -TaskId <TaskId> -Agent <Agent> -NativeSessionId '<SessionId>' -Profile live-acceptance
@@ -102,7 +106,7 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
 2. **引擎注册与全历史批次重刷门禁**：
    - `XxxModuleAcceptanceSuite` 已在 `ModuleAcceptanceEngine` 构造器完成 `registerSuite(...)`，独立 `<Feature>ModuleAcceptanceTest` 已同步编写；
    - **静态元信息前置核验（避免重复拉起真服集群）**：在触发最终一轮编译/测试/真服刷新**之前**，先一次性定稿全部源码、测试页与 `04_change_impact.json` / `05_test_coverage.json`（含 `entryPointIds`、`SyncCoverage`、`SetCaseScope`），并先跑通 `ValidateTestCoverage` 确认零缺失，避免 `Task Complete` 逐项报错导致 `live-acceptance` 反复重启；
-   - **全部文件最终定稿后（防止 `STALE_EVIDENCE` / `UNCOVERED_CASES` 拦截）**：将当前任务 `task.verifications` 中此前跑过的所有 `compile` 批次（如开发阶段的 `-Profile compile` 与 `-Profile compile-tests`）以及覆盖 `SetCaseScope`（`TC-*`）的业务单测批次（如带 `-CaseMap`/`-CaseIds` 的测试批次），连同 `gm-panel-check`、`module-acceptance-<key>` 与 `live-acceptance`（`-TimeoutSeconds 1800`）在**最新工作区快照与规格摘要下一次性跑绿**。
+   - **全部文件最终定稿后（防止 `STALE_EVIDENCE` / `UNCOVERED_CASES` 拦截）**：将当前任务 `task.verifications` 中此前跑过的所有 `compile` 批次（如开发阶段的 `-Profile compile` 与 `-Profile compile-tests`）以及覆盖 `SetCaseScope`（`TC-*`）的业务单测批次（如带 `-CaseMap`/`-CaseIds` 的测试批次），连同 `gm-panel-check`、`t4-zero-bug-gate`、`module-acceptance-<key>` 与 `live-acceptance`（`-TimeoutSeconds 1800`）在**最新工作区快照与规格摘要下一次性跑绿**。
 3. **真服集群全量门禁**：基于最新源码重编译重启后的 `live-acceptance`（`-Mode ALL`、无 `-CaseId`、未开启 `-AllowPartial`/`-AllowWarnings`）输出 `LIVE_ACCEPTANCE_REPORT` 与任务运行日志均通过，且报告满足（字段对齐 `ModuleAcceptanceReport.toMap()`）：
    - `success == true`
    - `failedCases == 0`
@@ -114,7 +118,7 @@ description: 宿主工程级编排型「测试/验收闭环官」Skill。在 T4 
    - `warnings` 无 `UNCOVERED_BRANCH:`、`CLUSTER_TOPOLOGY_MISSING:`、`MATRIX_TRUNCATED:`、`MATRIX_EMPTY:`、套件抛出异常或熔断器告警（已完整覆盖 100% 正式 XML 配表行与全量 `getDeclaredBranches()`）
 4. **闭环返工与档位同步门禁**：记录清楚本次返工轮次（0 轮一次通过，或第 1..N 轮缺陷单 `.ai-workspace/.runtime/acceptance-defects/<FeatureName>-round<N>.md` 归因、修复角色、改动文件、复测通过证据），并严格按当前任务档位完成对应同步门禁：
    - **若任务为 `T2`**：完成受影响文档/用例同步与 `RecordSync`；
-   - **若任务为 `T4`（继承 `T3`）**：完成 `SyncCoverage`、`SetCaseScope` 与 `ReviewImpact`（`04_change_impact.json`/`05_test_coverage.json`/`06_design_contract.md` 状态有效），**并保证上述所有历史编译/测试批次与 `T4` 必过批次（`gm-panel-check`、`live-acceptance`）均基于定稿后的同一工作区输入与规格摘要全绿，否则 `.ai-sop` 引擎会物理拦截 `Task Complete`**。
+   - **若任务为 `T4`（继承 `T3`）**：完成 `SyncCoverage`、`SetCaseScope` 与 `ReviewImpact`（`04_change_impact.json`/`05_test_coverage.json`/`06_design_contract.md` 状态有效），**并保证上述所有历史编译/测试批次与 `T4` 必过批次（`gm-panel-check`、`t4-zero-bug-gate`、`live-acceptance`）均基于定稿后的同一工作区输入与规格摘要全绿，否则 `.ai-sop` 引擎会物理拦截 `Task Complete`**。
 
 ---
 

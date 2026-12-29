@@ -1,0 +1,194 @@
+﻿#requires -Version 7.0
+# 校验 T4 动态分级零缺陷聚合门禁（run-t4-zero-bug-gate.ps1）的契约特征强绑、Fail-Closed 拦截与模拟全链执行正反例。
+$ErrorActionPreference = 'Stop'
+$aiRoot = Split-Path -Parent $PSScriptRoot
+$hostRoot = Split-Path -Parent $aiRoot
+
+function Assert-Check([bool]$Condition, [string]$Message) {
+    if (-not $Condition) { throw $Message }
+}
+
+$gateScript = Join-Path $PSScriptRoot 'run-t4-zero-bug-gate.ps1'
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('t4-zero-bug-gate-test-' + [guid]::NewGuid().ToString('N'))
+$savedSpecDir = $env:AI_SOP_SPEC_DIR
+
+try {
+    New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+
+    # 1. 缺失 AI_SOP_SPEC_DIR 且无显式参数必须 fail-closed
+    $env:AI_SOP_SPEC_DIR = ''
+    $noEnvOut = (& pwsh -NoProfile -File $gateScript -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $noEnvOut -match 'T4_GATE_SPEC_DIR_MISSING') "Missing AI_SOP_SPEC_DIR must fail: $noEnvOut"
+
+    # 准备一份简单无状态合规契约（仅需 arch-guard + mutation-gate）
+    $simpleDir = Join-Path $tempRoot 'simple'
+    New-Item -ItemType Directory -Path $simpleDir -Force | Out-Null
+    $simpleContract = Join-Path $simpleDir '06_design_contract.md'
+    $simpleBody = @'
+# Simple T4 Contract
+<!-- mutation-target: {"targetClasses":["cn.game.games.net.game.module.demo.DemoHandler"],"testClasses":["cn.game.games.net.game.module.demo.DemoTest"],"acceptanceModuleIds":["0x55"],"minMutationScore":0.85,"enforceZeroCriticalSurvivors":true} -->
+
+| 编号 | 当前 | 协议 | 前置 | 目标 | 错误码 | 条款 |
+|---|---|---|---|---|---|---|
+| `STM-01` | READY | DemoRename | 名称合法 | RENAMED | 0 | BR-01 |
+| `STM-02` | READY | DemoRename | 名称非法 | READY | 1001 | EX-01 |
+
+| ID | 域 | 恒等式 | 入口 | 级别 |
+|---|---|---|---|---|
+| `INV-01` | 状态 | 名称符合长度约束 | WhiteBox | FATAL |
+
+| ID | 单元 | 模式 | 跨天 | 懒重置 | 故障恢复 | 客户端同步契约 | 冷读 |
+|---|---|---|---|---|---|---|---|
+| `PFS-01` | DemoModule | 定时快照 | 无 | 无 | 快照回滚 | `PlayerAllInfo全量 + 写协议Response回传` | CborSnappyUtil |
+'@
+    [IO.File]::WriteAllText($simpleContract, $simpleBody, [Text.UTF8Encoding]::new($false))
+
+    # 2. 反例：漏声明 mutation-target 必须硬拦截
+    $noMutFile = Join-Path $tempRoot 'no_mut_06.md'
+    $noMutBody = ($simpleBody -replace '<!-- mutation-target:.*?-->', '')
+    [IO.File]::WriteAllText($noMutFile, $noMutBody, [Text.UTF8Encoding]::new($false))
+    $noMutOut = (& pwsh -NoProfile -File $gateScript -ContractPath $noMutFile -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $noMutOut -match 'T4_GATE_MUTATION_TARGET_MISSING') "Missing mutation-target must fail: $noMutOut"
+
+    # 3. 反例：enforceZeroCriticalSurvivors=false 必须硬拦截
+    $weakMutFile = Join-Path $tempRoot 'weak_mut_06.md'
+    [IO.File]::WriteAllText($weakMutFile, ($simpleBody -replace '"enforceZeroCriticalSurvivors":true', '"enforceZeroCriticalSurvivors":false'), [Text.UTF8Encoding]::new($false))
+    $weakMutOut = (& pwsh -NoProfile -File $gateScript -ContractPath $weakMutFile -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $weakMutOut -match 'T4_GATE_CRITICAL_SURVIVORS_NOT_ENFORCED') "enforceZeroCriticalSurvivors=false must fail: $weakMutOut"
+
+    # 4. 反例：缺失 PFS-* 客户端同步契约列必须硬拦截
+    $noSyncFile = Join-Path $tempRoot 'no_sync_06.md'
+    $noSyncBody = ($simpleBody -replace '\| 客户端同步契约 \| 冷读 \|', '| 冷读 |') -replace '\|---\|---\|---\|---\|---\|---\|---\|---\|', '|---|---|---|---|---|---|---|' -replace '\| `PlayerAllInfo全量 \+ 写协议Response回传` \| CborSnappyUtil \|', '| CborSnappyUtil |'
+    [IO.File]::WriteAllText($noSyncFile, $noSyncBody, [Text.UTF8Encoding]::new($false))
+    $noSyncOut = (& pwsh -NoProfile -File $gateScript -ContractPath $noSyncFile -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $noSyncOut -match 'MISSING_PFS_CLIENT_SYNC_COLUMN') "Missing client sync column must fail in T4 gate: $noSyncOut"
+
+    # 5. 反例：多状态跨周期契约（STM>=3 且含限购/跨天）漏声明 pbt-target 必须硬拦截
+    $statefulNoPbtFile = Join-Path $tempRoot 'stateful_no_pbt_06.md'
+    $statefulNoPbtBody = @'
+# Stateful T4 Contract Missing PBT
+<!-- mutation-target: {"targetClasses":["cn.game.games.net.game.module.shop.ShopHandler"],"testClasses":["cn.game.games.net.game.module.shop.ShopTest"],"acceptanceModuleIds":["0x15"],"minMutationScore":0.85,"enforceZeroCriticalSurvivors":true} -->
+
+| 编号 | 当前 | 协议 | 前置 | 目标 | 错误码 | 条款 |
+|---|---|---|---|---|---|---|
+| `STM-01` | INIT | ShopBuy | 货币充足 | BOUGHT | 0 | BR-01 |
+| `STM-02` | MAX | ShopBuy | 达到限购上限 | MAX | 1002 | EX-01 |
+| `STM-03` | OLD_DAY | ShopBuy | 跨天自愈重置后购买 | BOUGHT | 0 | BR-02 |
+
+| ID | 域 | 恒等式 | 入口 | 级别 |
+|---|---|---|---|---|
+| `INV-01` | 资产 | delta == -price | assertResourceDelta | FATAL |
+
+| ID | 单元 | 模式 | 跨天 | 懒重置 | 故障恢复 | 客户端同步契约 | 冷读 |
+|---|---|---|---|---|---|---|---|
+| `PFS-01` | ShopModule | 定时快照 | 00:00 NewDay | 写前自愈 | 快照回滚 | `PlayerAllInfo全量 + Response` | CborSnappyUtil |
+'@
+    [IO.File]::WriteAllText($statefulNoPbtFile, $statefulNoPbtBody, [Text.UTF8Encoding]::new($false))
+    $statefulNoPbtOut = (& pwsh -NoProfile -File $gateScript -ContractPath $statefulNoPbtFile -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $statefulNoPbtOut -match 'T4_GATE_PBT_TARGET_REQUIRED_FOR_STATEFUL_CONTRACT') "Stateful cyclic contract without pbt-target must fail: $statefulNoPbtOut"
+
+    # 6. 反例：跨服/异步锁 PFS-* 漏声明 dst-target / quint-spec 必须硬拦截
+    $crossNoDstFile = Join-Path $tempRoot 'cross_no_dst_06.md'
+    $crossNoDstBody = ($simpleBody -replace '快照回滚', '跨服 CrossServer RPC 超时幂等对账')
+    [IO.File]::WriteAllText($crossNoDstFile, $crossNoDstBody, [Text.UTF8Encoding]::new($false))
+    $crossNoDstOut = (& pwsh -NoProfile -File $gateScript -ContractPath $crossNoDstFile -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $crossNoDstOut -match 'T4_GATE_DST_TARGET_REQUIRED_FOR_ASYNC_OR_CROSS') "Cross-server/async contract without dst-target/quint-spec must fail: $crossNoDstOut"
+
+    # 7. 反例：-RequireSpecGrill 时缺失 spec-grill 块必须硬拦截
+    $noGrillOut = (& pwsh -NoProfile -File $gateScript -ContractPath $simpleContract -RequireSpecGrill -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $noGrillOut -match 'MISSING_SPEC_GRILL_METADATA') "Missing spec-grill must fail under -RequireSpecGrill: $noGrillOut"
+
+    # 8. 正例：简单无状态契约通过 AI_SOP_SPEC_DIR 自动定位并生成最小 2 门禁计划
+    $env:AI_SOP_SPEC_DIR = $simpleDir
+    $simplePlanOut = (& pwsh -NoProfile -File $gateScript -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $simplePlanOut -match 'T4_ZERO_BUG_GATE_PLAN_READY: feature=simple gates=arch-guard,mutation-gate') "Simple T4 plan failed: $simplePlanOut"
+
+    # 准备隔离 mock 子门禁目录，验证真实串联执行与失败阻断行为
+    $mockScriptsDir = Join-Path $tempRoot 'mock-scripts'
+    New-Item -ItemType Directory -Path $mockScriptsDir -Force | Out-Null
+    $callLogPath = Join-Path $tempRoot 'mock-calls.log'
+
+    $writeMock = {
+        param([string]$FileName, [string]$Tag, [int]$ExitCode = 0)
+        $body = @"
+param([Parameter(ValueFromRemainingArguments=`$true)][object[]]`$Rest)
+Add-Content -LiteralPath '$callLogPath' -Value ("$Tag|" + (`$Rest -join ' '))
+if ($ExitCode -ne 0) {
+    Write-Error "${Tag}_SIMULATED_FAILURE"
+    exit $ExitCode
+}
+Write-Output "${Tag}_OK"
+exit 0
+"@
+        [IO.File]::WriteAllText((Join-Path $mockScriptsDir $FileName), $body, [Text.UTF8Encoding]::new($false))
+    }
+
+    & $writeMock 'run-arch-guard.ps1' 'ARCH' 0
+    & $writeMock 'run-mutation-gate.ps1' 'MUTATION' 0
+    & $writeMock 'run-stateful-pbt.ps1' 'PBT' 0
+    & $writeMock 'run-dst-gate.ps1' 'DST' 0
+    & $writeMock 'run-exploit-gate.ps1' 'EXPLOIT' 0
+    & $writeMock 'check-quint-spec.ps1' 'QUINT' 0
+
+    # 9. 正例：全特征复杂契约（spec-grill + mutation + pbt + dst + exploit）按序跑通全部 5 道门禁
+    $fullDir = Join-Path $tempRoot 'FullFeature'
+    New-Item -ItemType Directory -Path $fullDir -Force | Out-Null
+    $fullContract = Join-Path $fullDir '06_design_contract.md'
+    $fullBody = @'
+# Full Zero-Bug T4 Contract
+<!-- spec-grill: {"checkedItems":10,"resolvedQuestions":4,"status":"PASSED"} -->
+<!-- mutation-target: {"targetClasses":["cn.game.games.net.game.module.shop.ShopHandler"],"testClasses":["cn.game.games.net.game.module.shop.ShopTest"],"acceptanceModuleIds":["0x15"],"minMutationScore":0.85,"enforceZeroCriticalSurvivors":true} -->
+<!-- pbt-target: {"testClasses":["cn.game.games.net.game.module.shop.ShopStatefulPbtTest"],"minTrials":25,"stepsPerTrial":40,"requireClientViewOracle":true} -->
+<!-- dst-target: {"suiteClass":"cn.game.games.core.dst.DeterministicSimulationPlatformTest","defaultSeeds":50,"crossRpcSeeds":30,"lincheckTargetClasses":["cn.game.core.async.ActorMailbox"],"replayProperty":"dst.replay.seed"} -->
+<!-- exploit-target: {"moduleIds":["0x15"],"fuzzerTestClasses":["cn.game.games.core.guard.exploit.ExploitRedTeamPlatformTest"],"vectors":["EXP-01","EXP-02","EXP-03","EXP-08"]} -->
+
+| 编号 | 当前 | 协议 | 前置 | 目标 | 错误码 | 条款 |
+|---|---|---|---|---|---|---|
+| `STM-01` | INIT | ShopBuy | 货币充足 | BOUGHT | 0 | BR-01 |
+| `STM-02` | MAX | ShopBuy | 达到限购上限 | MAX | 1002 | EX-01 |
+| `STM-03` | OLD_DAY | ShopBuy | 跨天自愈重置后购买 | BOUGHT | 0 | BR-02 |
+
+| ID | 域 | 恒等式 | 入口 | 级别 |
+|---|---|---|---|---|
+| `INV-01` | 资产 | delta == -price | assertResourceDelta | FATAL |
+
+| ID | 单元 | 模式 | 跨天 | 懒重置 | 故障恢复 | 客户端同步契约 | 冷读 |
+|---|---|---|---|---|---|---|---|
+| `PFS-01` | ShopModule | 跨服同步 + 主表快照 | 00:00 NewDay | 写前自愈 | CrossServer RPC 幂等重试 | `PlayerAllInfo全量 + 主动ShopPush` | CborSnappyUtil |
+'@
+    [IO.File]::WriteAllText($fullContract, $fullBody, [Text.UTF8Encoding]::new($false))
+    $fullOut = (& pwsh -NoProfile -File $gateScript -ContractPath $fullContract -RequireSpecGrill -RequireCleanRoom -SkipCompile -ScriptsDir $mockScriptsDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $fullOut -match 'T4_ZERO_BUG_GATE_PASS: feature=FullFeature gates=arch-guard,mutation-gate,stateful-pbt,dst-gate,exploit-gate') "Full mock T4 gate should pass: $fullOut"
+
+    $calls = @(Get-Content -LiteralPath $callLogPath)
+    Assert-Check ($calls.Count -eq 5) "Expected exactly 5 sub-gate invocations, got $($calls.Count): $($calls -join '; ')"
+    Assert-Check ($calls[0] -match '^ARCH\|.*-SkipCompile') "Gate 1 must be arch-guard with -SkipCompile: $($calls[0])"
+    Assert-Check ($calls[1] -match '^MUTATION\|.*-SkipCompile.*-RequireCleanRoom') "Gate 2 must be mutation-gate with -SkipCompile -RequireCleanRoom: $($calls[1])"
+    Assert-Check ($calls[2] -match '^PBT\|.*-Tries 25 -MaxSteps 40') "Gate 3 must be stateful-pbt with Tries=25 MaxSteps=40: $($calls[2])"
+    Assert-Check ($calls[3] -match '^DST\|.*-Feature FullFeature') "Gate 4 must be dst-gate: $($calls[3])"
+    Assert-Check ($calls[4] -match '^EXPLOIT\|.*-Feature FullFeature') "Gate 5 must be exploit-gate: $($calls[4])"
+
+    # 10. 反例：arch-guard 失败必须立即阻断且不得继续执行 mutation-gate
+    Remove-Item -LiteralPath $callLogPath -Force
+    & $writeMock 'run-arch-guard.ps1' 'ARCH' 1
+    $archFailOut = (& pwsh -NoProfile -File $gateScript -ContractPath $simpleContract -SkipCompile -ScriptsDir $mockScriptsDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $archFailOut -match 'T4_GATE_ARCH_GUARD_FAILED') "arch-guard failure must block T4 gate: $archFailOut"
+    $archFailCalls = @(Get-Content -LiteralPath $callLogPath)
+    Assert-Check ($archFailCalls.Count -eq 1 -and $archFailCalls[0] -match '^ARCH\|') "Must stop immediately after arch-guard failure: $($archFailCalls -join '; ')"
+
+    # 11. 反例：mutation-gate 报高危变异存活（exit 1）必须立即阻断
+    Remove-Item -LiteralPath $callLogPath -Force
+    & $writeMock 'run-arch-guard.ps1' 'ARCH' 0
+    & $writeMock 'run-mutation-gate.ps1' 'MUTATION' 1
+    $mutFailOut = (& pwsh -NoProfile -File $gateScript -ContractPath $fullContract -SkipCompile -ScriptsDir $mockScriptsDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $mutFailOut -match 'T4_GATE_MUTATION_FAILED') "mutation-gate critical survivor failure must block T4 gate: $mutFailOut"
+    $mutFailCalls = @(Get-Content -LiteralPath $callLogPath)
+    Assert-Check ($mutFailCalls.Count -eq 2 -and $mutFailCalls[1] -match '^MUTATION\|') "Must stop immediately after mutation-gate failure: $($mutFailCalls -join '; ')"
+
+    Write-Output 'T4_ZERO_BUG_GATE_TESTS_PASS: checks=11'
+} finally {
+    $env:AI_SOP_SPEC_DIR = $savedSpecDir
+    if (Test-Path -LiteralPath $tempRoot) {
+        Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}

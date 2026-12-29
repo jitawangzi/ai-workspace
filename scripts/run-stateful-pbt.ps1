@@ -18,7 +18,8 @@ param(
     [int]$MaxSteps = 0,
     [string]$Seed = '',
     [int]$MaxShrinkAttempts = -1,
-    [string]$ExpectedTestsFile = ''
+    [string]$ExpectedTestsFile = '',
+    [switch]$SkipCompile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,10 +56,12 @@ if ($MaxShrinkAttempts -ge 0) {
 
 Push-Location $hostRoot
 try {
-    Write-Host '[stateful-pbt] 执行全工程生产代码编译...'
-    & mvn -B '-DskipTests' compile
-    if ($LASTEXITCODE -ne 0) {
-        exit $LASTEXITCODE
+    if (-not $SkipCompile.IsPresent) {
+        Write-Host '[stateful-pbt] 执行全工程生产代码编译...'
+        & mvn -B '-DskipTests' compile
+        if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
     }
 
     if ([string]::IsNullOrWhiteSpace($TestClass)) {
