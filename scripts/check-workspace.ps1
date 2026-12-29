@@ -330,7 +330,7 @@ if ($Mode -eq 'Syntax') {
                 $rawInner = $anyMatch.Groups[1].Value.Trim()
                 Assert-Contract (-not ($rawInner -match '[\r\n]') -and $rawInner.StartsWith('{') -and $rawInner.EndsWith('}')) "acceptance-target block must be a single-line JSON object matching run-live-module-acceptance.ps1 in $relContract"
             }
-            foreach ($atMatch in [regex]::Matches($rawContract, '<!--\s*acceptance-target:\s*(\{[^\r\n]*\})\s*-->')) {
+            foreach ($atMatch in [regex]::Matches($rawContract, '<!--\s*acceptance-target:\s*(\{[^\r\n]*?\})\s*-->')) {
                 $payload = $atMatch.Groups[1].Value.Trim()
                 $parsed = $null
                 try {

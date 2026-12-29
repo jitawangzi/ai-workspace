@@ -55,6 +55,23 @@ if ($MaxShrinkAttempts -ge 0) {
     $extraArgs.Add("-Dstateful.pbt.maxShrinkAttempts=$MaxShrinkAttempts")
 }
 
+# 在 Push-Location $hostRoot 前按调用方工作目录预解析相对 -ExpectedTestsFile，兼容外部 CWD 与仓库相对路径
+$preResolvedExpectedTestsFile = ''
+if (-not [string]::IsNullOrWhiteSpace($ExpectedTestsFile)) {
+    $trimmedExp = $ExpectedTestsFile.Trim()
+    $callerExpAbs = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($trimmedExp))
+    if (Test-Path -LiteralPath $callerExpAbs -PathType Leaf) {
+        $preResolvedExpectedTestsFile = $callerExpAbs
+    } else {
+        $hostExpAbs = [IO.Path]::GetFullPath((Join-Path $hostRoot $trimmedExp))
+        if (Test-Path -LiteralPath $hostExpAbs -PathType Leaf) {
+            $preResolvedExpectedTestsFile = $hostExpAbs
+        } else {
+            $preResolvedExpectedTestsFile = $trimmedExp
+        }
+    }
+}
+
 Push-Location $hostRoot
 try {
     if (-not $SkipCompile.IsPresent) {
@@ -86,8 +103,8 @@ try {
         Project = 'game'
         Test    = $TestClass.Trim()
     }
-    if (-not [string]::IsNullOrWhiteSpace($ExpectedTestsFile)) {
-        $targetParams['ExpectedTestsFile'] = $ExpectedTestsFile.Trim()
+    if (-not [string]::IsNullOrWhiteSpace($preResolvedExpectedTestsFile)) {
+        $targetParams['ExpectedTestsFile'] = $preResolvedExpectedTestsFile
     }
     if ($extraArgs.Count -gt 0) {
         $targetParams['ExtraArgs'] = $extraArgs.ToArray()

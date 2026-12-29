@@ -69,6 +69,32 @@ if (-not [string]::IsNullOrWhiteSpace($Feature) -and ($Feature -notmatch '^[A-Za
     throw "INVALID_MUTATION_FEATURE_NAME: -Feature '$Feature' must be a single alphanumeric feature directory name without path separators"
 }
 
+# 在 Push-Location $hostRoot 与进入 game/ 子模块 Surefire basedir 前按调用方 CWD 预解析相对路径
+$preResolvedCleanRoomFiles = ''
+if (-not [string]::IsNullOrWhiteSpace($CleanRoomTestFiles)) {
+    $resolvedCleanItems = [System.Collections.Generic.List[string]]::new()
+    foreach ($rawEntry in ($CleanRoomTestFiles -split ',')) {
+        $trimmedEntry = $rawEntry.Trim()
+        if ([string]::IsNullOrWhiteSpace($trimmedEntry)) { continue }
+        $callerAbs = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($trimmedEntry))
+        if (Test-Path -LiteralPath $callerAbs) {
+            $resolvedCleanItems.Add($callerAbs)
+        } else {
+            $hostAbs = [IO.Path]::GetFullPath((Join-Path $hostRoot $trimmedEntry))
+            if (Test-Path -LiteralPath $hostAbs) {
+                $resolvedCleanItems.Add($hostAbs)
+            } else {
+                $resolvedCleanItems.Add($callerAbs)
+            }
+        }
+    }
+    $preResolvedCleanRoomFiles = ($resolvedCleanItems -join ',')
+}
+$preResolvedReportPath = ''
+if (-not [string]::IsNullOrWhiteSpace($ReportPath)) {
+    $preResolvedReportPath = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReportPath))
+}
+
 Push-Location $hostRoot
 try {
     if (-not $SkipCompile.IsPresent) {
@@ -160,14 +186,14 @@ try {
         $env:AI_MUTATION_GATE_MAX_TIMED_OUT_RATIO = $effMaxTimedOutRatio.ToString([System.Globalization.CultureInfo]::InvariantCulture)
         $env:AI_MUTATION_GATE_ENFORCE_ZERO_CRITICAL = $effZeroCritical.ToString().ToLowerInvariant()
         $env:AI_MUTATION_GATE_TARGET_METHODS = $TargetMethods
-        $env:AI_MUTATION_GATE_CLEAN_ROOM_FILES = $CleanRoomTestFiles
+        $env:AI_MUTATION_GATE_CLEAN_ROOM_FILES = $preResolvedCleanRoomFiles
         $env:AI_MUTATION_GATE_FORBIDDEN_PACKAGES = $ForbiddenPackages
         $env:AI_MUTATION_GATE_REQUIRE_CLEAN_ROOM = $RequireCleanRoom.IsPresent.ToString().ToLowerInvariant()
         if ($MaxMutantsPerClass -gt 0) {
             $env:AI_MUTATION_GATE_MAX_MUTANTS_PER_CLASS = [string]$MaxMutantsPerClass
         }
-        if (-not [string]::IsNullOrWhiteSpace($ReportPath)) {
-            $env:AI_MUTATION_GATE_REPORT_PATH = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReportPath)
+        if (-not [string]::IsNullOrWhiteSpace($preResolvedReportPath)) {
+            $env:AI_MUTATION_GATE_REPORT_PATH = $preResolvedReportPath
         }
 
         & pwsh -NoProfile -File './.ai-stack/scripts/run-jvm-tests.ps1' `
