@@ -10,5 +10,12 @@
   "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testRegisteredAcceptanceSuitesUnderFailFast",
   "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testAuditRound1FixesSnapshotExemptCborEnvNestedClassAndLazyModule",
   "cn.game.games.core.guard.arch.ArchitectureGuardSuiteTest#testRound11And12ScannerRegressions",
-  "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testRound11And12RuntimeRegressions"
+  "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testRound11And12RuntimeRegressions",
+  "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testShopMultiStepTriStateEquivalencePositive",
+  "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testDroppedGoodsUpdatePushDetectedAsViewAVsBMismatch",
+  "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testReloginMissingFieldDetectedAsTriStateMismatch",
+  "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testColdReloadDroppedFieldDetectedAsViewBVsCMismatch",
+  "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testShopModuleInvariantViolationsCaughtAtAllThreeTriggers",
+  "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testProductionAndPressureShortCircuitAndHostFailClosed",
+  "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testSpiAndViewPackageZeroBusinessCoupling"
 ]

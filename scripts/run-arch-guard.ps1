@@ -15,9 +15,9 @@ if (-not $SkipCompile.IsPresent) {
     }
 }
 
-# 执行静态字节码架构门禁与运行时守卫套件（通过 ExpectedTestsFile 阻止零执行或拼写错误）
+# 执行静态字节码架构门禁、运行时守卫与 S2 客户端三态视图等价预言机套件（通过 ExpectedTestsFile 阻止零执行或拼写错误）
 & pwsh -NoProfile -File './.ai-stack/scripts/run-jvm-tests.ps1' `
     -Project 'game' `
-    -Test 'ArchitectureGuardSuiteTest,RuntimeArchitectureGuardTest' `
+    -Test 'ArchitectureGuardSuiteTest,RuntimeArchitectureGuardTest,ClientViewOraclePlatformTest' `
     -ExpectedTestsFile './.ai-workspace/context/test-suites/arch-guard.json'
 exit $LASTEXITCODE
