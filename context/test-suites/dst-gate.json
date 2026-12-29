@@ -4,5 +4,16 @@
   "cn.game.games.core.dst.DeterministicSimulationPlatformTest#testCrossServerRpcCommittedButTimeoutAndPartitionChaos",
   "cn.game.games.core.dst.DeterministicSimulationPlatformTest#testFiveCutpointPowerLossCrashAndColdReloadRecovery",
   "cn.game.games.core.dst.DeterministicSimulationPlatformTest#testSharedMemoryConcurrencyModelCheckingCalibration",
-  "cn.game.games.core.dst.DeterministicSimulationPlatformTest#testFailClosedProdShortCircuitDeadlockInvariantPassthroughAndCleanup"
+  "cn.game.games.core.dst.DeterministicSimulationPlatformTest#testFailClosedProdShortCircuitDeadlockInvariantPassthroughAndCleanup",
+  "cn.game.games.core.dst.SwarmAndExhaustiveFaultTest#testSwarmConfigMutatorShrinksLimitsAndRestoresLosslesslyOnException",
+  "cn.game.games.core.dst.SwarmAndExhaustiveFaultTest#testSwarmMinimalLimitsAcceleratesRealShopQuotaAndBoxBoundaryCollisions",
+  "cn.game.games.core.dst.SwarmAndExhaustiveFaultTest#testExhaustiveFaultCampaignCatchesVulnerableDoubleSpendAtExactCutPoint",
+  "cn.game.games.core.dst.SwarmAndExhaustiveFaultTest#testExhaustiveFaultCampaignHardenedIdempotentFlowPassesAllCutPoints",
+  "cn.game.games.core.dst.SwarmAndExhaustiveFaultTest#testHostPersistenceAndFaultAdapterSnapshotRoundTripAndFailClosed",
+  "cn.game.games.core.dst.SwarmAndExhaustiveFaultTest#testExhaustiveFaultCampaignFailClosedWhenZeroCutPointsRecorded",
+  "cn.game.games.core.dst.ActorEvictionAndSnapshotCompatTest#testEvictPlayerDuringInFlightCallbackCatchesGhostWriteCorruption",
+  "cn.game.games.core.dst.ActorEvictionAndSnapshotCompatTest#testEvictPlayerDuringInFlightCallbackFencedDropsStaleCallbackCleanly",
+  "cn.game.games.core.dst.ActorEvictionAndSnapshotCompatTest#testRealSandboxPlayerEvictionViaHostActorScopeAdapterIsolatesOldInstance",
+  "cn.game.games.core.dst.ActorEvictionAndSnapshotCompatTest#testHistoricalSnapshotCorpusBackwardCompatibilityPasses",
+  "cn.game.games.core.dst.ActorEvictionAndSnapshotCompatTest#testCorruptedAndIncompatibleSnapshotsDetectedAsBackwardCompatBroken"
 ]

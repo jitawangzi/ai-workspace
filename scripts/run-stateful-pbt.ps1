@@ -49,6 +49,7 @@ if (-not [string]::IsNullOrWhiteSpace($Seed)) {
         throw "INVALID_STATEFUL_SEED: -Seed must be a signed 64-bit integer, got '$Seed'"
     }
     $extraArgs.Add("-Dstateful.pbt.seed=$parsedSeed")
+    $extraArgs.Add("-Dpbt.seed=$parsedSeed")
 }
 if ($MaxShrinkAttempts -ge 0) {
     $extraArgs.Add("-Dstateful.pbt.maxShrinkAttempts=$MaxShrinkAttempts")
@@ -67,7 +68,7 @@ try {
     if ([string]::IsNullOrWhiteSpace($TestClass)) {
         $invokeParams = @{
             Project           = 'game'
-            Test              = 'StatefulPropertyPlatformTest'
+            Test              = 'StatefulPropertyPlatformTest,SwarmAndExhaustiveFaultTest'
             ExpectedTestsFile = './.ai-workspace/context/test-suites/stateful-pbt.json'
         }
         if ($extraArgs.Count -gt 0) {

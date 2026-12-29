@@ -81,18 +81,16 @@ try {
             exit $LASTEXITCODE
         }
 
-        $jvmArgs = @(
-            '-NoProfile',
-            '-File', './.ai-stack/scripts/run-jvm-tests.ps1',
-            '-Project', 'game',
-            '-Test', 'DeterministicSimulationPlatformTest',
-            '-ExpectedTestsFile', './.ai-workspace/context/test-suites/dst-gate.json'
-        )
-        if ($hasSeed) {
-            Write-Host "[dst-gate] 启用单种子精确重放: -Ddst.replay.seed=$parsedSeed"
-            $jvmArgs += @('-ExtraArgs', "-Ddst.replay.seed=$parsedSeed")
+        $jvmParams = @{
+            Project           = 'game'
+            Test              = 'DeterministicSimulationPlatformTest,SwarmAndExhaustiveFaultTest,ActorEvictionAndSnapshotCompatTest'
+            ExpectedTestsFile = './.ai-workspace/context/test-suites/dst-gate.json'
         }
-        & pwsh @jvmArgs
+        if ($hasSeed) {
+            Write-Host "[dst-gate] 启用单种子精确重放: -Ddst.replay.seed=$parsedSeed -Ddst.seed=$parsedSeed"
+            $jvmParams['ExtraArgs'] = @("-Ddst.replay.seed=$parsedSeed", "-Ddst.seed=$parsedSeed")
+        }
+        & './.ai-stack/scripts/run-jvm-tests.ps1' @jvmParams
         if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
         }

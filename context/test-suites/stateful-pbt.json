@@ -6,5 +6,11 @@
   "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testStage2InJvmMutationEngineSynergyWithStatefulBase",
   "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testProductionFailClosedZeroActionGuardAndCleanup",
   "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testAuditRound1HardeningRegressions",
-  "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testArchitectureInvariantErrorAndRound3HardeningRegressions"
+  "cn.game.games.core.guard.stateful.StatefulPropertyPlatformTest#testArchitectureInvariantErrorAndRound3HardeningRegressions",
+  "cn.game.games.core.dst.SwarmAndExhaustiveFaultTest#testSwarmConfigMutatorShrinksLimitsAndRestoresLosslesslyOnException",
+  "cn.game.games.core.dst.SwarmAndExhaustiveFaultTest#testSwarmMinimalLimitsAcceleratesRealShopQuotaAndBoxBoundaryCollisions",
+  "cn.game.games.core.dst.SwarmAndExhaustiveFaultTest#testExhaustiveFaultCampaignCatchesVulnerableDoubleSpendAtExactCutPoint",
+  "cn.game.games.core.dst.SwarmAndExhaustiveFaultTest#testExhaustiveFaultCampaignHardenedIdempotentFlowPassesAllCutPoints",
+  "cn.game.games.core.dst.SwarmAndExhaustiveFaultTest#testHostPersistenceAndFaultAdapterSnapshotRoundTripAndFailClosed",
+  "cn.game.games.core.dst.SwarmAndExhaustiveFaultTest#testExhaustiveFaultCampaignFailClosedWhenZeroCutPointsRecorded"
 ]

@@ -62,13 +62,13 @@ exit 0
     $badShrinkOut = (& pwsh -NoProfile -File $scriptUnderTest -MaxShrinkAttempts -2 2>&1) | Out-String
     Assert ($LASTEXITCODE -ne 0 -and $badShrinkOut -match 'INVALID_STATEFUL_MAX_SHRINK') "Expected INVALID_STATEFUL_MAX_SHRINK, got: $badShrinkOut"
 
-    # 3. 无参默认模式：转发 StatefulPropertyPlatformTest 与 stateful-pbt.json
+    # 3. 无参默认模式：转发 StatefulPropertyPlatformTest,SwarmAndExhaustiveFaultTest 与 stateful-pbt.json
     $defaultOut = (& pwsh -NoProfile -File $scriptUnderTest 2>&1) | Out-String
-    Assert ($LASTEXITCODE -eq 0 -and $defaultOut -match 'MOCK_JVM_RUN: proj=game\|test=StatefulPropertyPlatformTest\|exp=\./\.ai-workspace/context/test-suites/stateful-pbt\.json\|extra=(\r?\n|$)') "Default mode mismatch: $defaultOut"
+    Assert ($LASTEXITCODE -eq 0 -and $defaultOut -match 'MOCK_JVM_RUN: proj=game\|test=StatefulPropertyPlatformTest,SwarmAndExhaustiveFaultTest\|exp=\./\.ai-workspace/context/test-suites/stateful-pbt\.json\|extra=(\r?\n|$)') "Default mode mismatch: $defaultOut"
 
-    # 4. 靶向模式：完整转发 -TestClass、-ExpectedTestsFile 及全部 -Dstateful.pbt.* 参数
+    # 4. 靶向模式：完整转发 -TestClass、-ExpectedTestsFile 及全部 -Dstateful.pbt.* / -Dpbt.seed 参数
     $targetOut = (& pwsh -NoProfile -File $scriptUnderTest -TestClass 'ShopStatefulTest' -Tries 50 -MaxSteps 25 -Seed '-9876543210' -MaxShrinkAttempts 80 -ExpectedTestsFile 'custom-suite.json' 2>&1) | Out-String
-    Assert ($LASTEXITCODE -eq 0 -and $targetOut -match 'MOCK_JVM_RUN: proj=game\|test=ShopStatefulTest\|exp=custom-suite\.json\|extra=-Dstateful\.pbt\.tries=50,-Dstateful\.pbt\.maxSteps=25,-Dstateful\.pbt\.seed=-9876543210,-Dstateful\.pbt\.maxShrinkAttempts=80') "Targeted mode forwarding mismatch: $targetOut"
+    Assert ($LASTEXITCODE -eq 0 -and $targetOut -match 'MOCK_JVM_RUN: proj=game\|test=ShopStatefulTest\|exp=custom-suite\.json\|extra=-Dstateful\.pbt\.tries=50,-Dstateful\.pbt\.maxSteps=25,-Dstateful\.pbt\.seed=-9876543210,-Dpbt\.seed=-9876543210,-Dstateful\.pbt\.maxShrinkAttempts=80') "Targeted mode forwarding mismatch: $targetOut"
 
     # 5. 非零退出码必须原样向上传播
     $failOut = (& pwsh -NoProfile -File $scriptUnderTest -TestClass 'FailExitCodeTest' 2>&1) | Out-String
