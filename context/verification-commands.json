@@ -327,6 +327,17 @@
       ],
       "timeoutSeconds": 120
     },
+    "exploit-gate": {
+      "kind": "test",
+      "batch": "exploit-gate",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-File",
+        "./.ai-workspace/scripts/run-exploit-gate.ps1"
+      ],
+      "timeoutSeconds": 1800
+    },
     "live-acceptance": {
       "kind": "test",
       "batch": "live-acceptance",

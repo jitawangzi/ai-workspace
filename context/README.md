@@ -47,6 +47,7 @@
 | **执行上层测试/验收闭环编排（串联测试台 + 双轨扫描 + 返工闭环）** | [feature-acceptance-gate](../skills/feature-acceptance-gate/SKILL.md) |
 | **Linux 测试服运维部署、JDK 25 JFR/虚拟线程采样与自主压测调优闭环** | [linux-ops-and-perf.md](linux-ops-and-perf.md)、[perf-tuning-loop](../skills/perf-tuning-loop/SKILL.md) |
 | **执行高风险逻辑审计（`logic-auditor` / 三路正交窄域盲审与行号证据卡反证）** | [proof-carrying-audit](../skills/proof-carrying-audit/SKILL.md) · [defect-checkpoints.md](defect-checkpoints.md) · [defect-catalog.md](../../.ai-stack/rules/defect-catalog.md)（兼容入口：[logic-audit-game-server.md](logic-audit-game-server.md)） |
+| **执行黑帽红队外挂对抗（八大攻击向量 `EXP-01`～`EXP-08` 与 `exploit-gate` 回归）** | [exploit-red-teamer](../skills/exploit-red-teamer/SKILL.md) |
 | **确认验证 Profile 副作用边界、联调运行实例、保存完整性、单 JVM 确定性仿真（DST/Quint）或底层诊断工具** | [verification-effects.md](verification-effects.md)、[runtime-verification.md](runtime-verification.md)、[state-integrity-testing.md](state-integrity-testing.md)、[quint-protocol-starter.qnt](../templates/quint-protocol-starter.qnt)、[tooling-reference.md](tooling-reference.md) |
 | **并行开发副本、跨机器 Suspend/Resume 或实际发布/灰度/恢复演练** | [parallel-development.md](../workflows/parallel-development.md)、[release-recovery.md](../workflows/release-recovery.md) |
 

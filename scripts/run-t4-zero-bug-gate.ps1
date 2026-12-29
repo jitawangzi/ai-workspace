@@ -339,8 +339,12 @@ try {
     if ($null -ne $exploitTarget) {
         $exploitScript = Join-Path $effectiveScriptsDir 'run-exploit-gate.ps1'
         if (Test-Path -LiteralPath $exploitScript -PathType Leaf) {
+            $expArgs = @('-NoProfile', '-File', $exploitScript, '-SkipCompile', '-Feature', $featureName)
+            if (-not $targetInfo.IsHostSpecPath) {
+                $expArgs += @('-ContractPath', $resolvedContractPath)
+            }
             Write-Host "[t4-zero-bug-gate] [5] 执行 exploit-gate: feature=$featureName..."
-            & pwsh -NoProfile -File $exploitScript -SkipCompile -Feature $featureName
+            & pwsh @expArgs
             if ($LASTEXITCODE -ne 0) {
                 throw "T4_GATE_EXPLOIT_FAILED: exploit-gate failed with exit code $LASTEXITCODE"
             }

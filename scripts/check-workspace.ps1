@@ -214,6 +214,7 @@ if ($Mode -eq 'Syntax') {
     Assert-Contract (($profiles.commands.compile.arguments -join ' ') -match 'mvn.*compile') 'Java compile profile must invoke Maven'
     Assert-Contract (($profiles.commands.'java-unit-smoke'.arguments -join ' ') -match 'run-(?:jvm|java)-tests\.ps1.*core.*TagManagerTest') 'Java smoke profile must execute actual selected JUnit tests'
     Assert-Contract ($null -ne $profiles.commands.'t4-zero-bug-gate' -and $profiles.commands.'t4-zero-bug-gate'.batch -eq 't4-zero-bug-gate' -and (($profiles.commands.'t4-zero-bug-gate'.arguments -join ' ') -match 'run-t4-zero-bug-gate\.ps1')) 'Host verification-commands.json must map t4-zero-bug-gate Profile to run-t4-zero-bug-gate.ps1'
+    Assert-Contract ($null -ne $profiles.commands.'exploit-gate' -and $profiles.commands.'exploit-gate'.batch -eq 'exploit-gate' -and (($profiles.commands.'exploit-gate'.arguments -join ' ') -match 'run-exploit-gate\.ps1')) 'Host verification-commands.json must map exploit-gate Profile to run-exploit-gate.ps1'
     Assert-Contract ($null -ne $profiles.commands.'live-acceptance' -and $profiles.commands.'live-acceptance'.batch -eq 'live-acceptance') 'Host verification-commands.json must map live-acceptance Profile for T4 gate'
 
     $hostPolicy = Get-Content -LiteralPath (Join-Path $aiRoot 'context/project-policy.json') -Raw | ConvertFrom-Json
