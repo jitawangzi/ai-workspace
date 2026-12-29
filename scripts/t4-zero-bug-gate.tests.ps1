@@ -185,7 +185,58 @@ exit 0
     $mutFailCalls = @(Get-Content -LiteralPath $callLogPath)
     Assert-Check ($mutFailCalls.Count -eq 2 -and $mutFailCalls[1] -match '^MUTATION\|') "Must stop immediately after mutation-gate failure: $($mutFailCalls -join '; ')"
 
-    Write-Output 'T4_ZERO_BUG_GATE_TESTS_PASS: checks=11'
+    # 12. F-CTL-01 正例：Quint-only 契约调用真实 check-quint-spec.ps1（-ContractPath 而非不存在的 -SpecFile）必须全绿
+    $quintOnlyDir = Join-Path $tempRoot 'QuintOnly'
+    New-Item -ItemType Directory -Path $quintOnlyDir -Force | Out-Null
+    $quintOnlyContract = Join-Path $quintOnlyDir '06_design_contract.md'
+    $quintOnlyBody = ($simpleBody -replace '# Simple T4 Contract', "# Quint Only T4 Contract`n<!-- quint-spec: {`"specFiles`":[`".ai-specs/features/DeterministicSimulationPlatform/models/cross_server_idempotent_transfer.qnt`"],`"invariants`":[`"InvGlobalAssetConservation`",`"InvNoDoubleSpend`",`"InvTerminalConsistency`",`"InvNoLateCommitAfterRefund`",`"InvNoDeadlock`"]} -->") -replace '快照回滚', '跨服 CrossServer RPC 幂等对账'
+    [IO.File]::WriteAllText($quintOnlyContract, $quintOnlyBody, [Text.UTF8Encoding]::new($false))
+    $quintMockDir = Join-Path $tempRoot 'quint-real-scripts'
+    New-Item -ItemType Directory -Path $quintMockDir -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $mockScriptsDir 'run-arch-guard.ps1') -Destination (Join-Path $quintMockDir 'run-arch-guard.ps1')
+    $okMutBody = "param([Parameter(ValueFromRemainingArguments=`$true)][object[]]`$Rest)`nexit 0"
+    [IO.File]::WriteAllText((Join-Path $quintMockDir 'run-mutation-gate.ps1'), $okMutBody, [Text.UTF8Encoding]::new($false))
+    $realQuintScript = Join-Path $PSScriptRoot 'check-quint-spec.ps1'
+    $quintShim = "param([Parameter(ValueFromRemainingArguments=`$true)][object[]]`$Rest)`n& pwsh -NoProfile -File '$realQuintScript' @Rest`nexit `$LASTEXITCODE"
+    [IO.File]::WriteAllText((Join-Path $quintMockDir 'check-quint-spec.ps1'), $quintShim, [Text.UTF8Encoding]::new($false))
+    $quintRunOut = (& pwsh -NoProfile -File $gateScript -ContractPath $quintOnlyContract -SkipCompile -ScriptsDir $quintMockDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $quintRunOut -match 'QUINT_CHECK_PASS' -and $quintRunOut -match 'T4_ZERO_BUG_GATE_PASS: feature=QuintOnly gates=arch-guard,mutation-gate,quint-spec') "Quint-only T4 gate with real check-quint-spec.ps1 must pass: $quintRunOut"
+
+    # 13. F-CTL-04/05 反例：嵌套 4 反引号示例块后的粗体 **PFS-02** 跨服行仍须触发 DST 强绑
+    $nestedBoldFile = Join-Path $tempRoot 'nested_bold_06.md'
+    $nestedPrefix = @'
+````markdown
+```java
+int a = 1;
+```
+````
+'@
+    $nestedBoldBody = $nestedPrefix + "`n" + $simpleBody + "`n| **PFS-02** | CrossModule | 跨服 | 无 | 无 | CrossRpc 超时恢复 | ``无前端视图`` | CborSnappyUtil |"
+    [IO.File]::WriteAllText($nestedBoldFile, $nestedBoldBody, [Text.UTF8Encoding]::new($false))
+    $nestedBoldOut = (& pwsh -NoProfile -File $gateScript -ContractPath $nestedBoldFile -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $nestedBoldOut -match 'T4_GATE_DST_TARGET_REQUIRED_FOR_ASYNC_OR_CROSS') "Bold **PFS-02** after nested fence must require dst-target/quint-spec: $nestedBoldOut"
+
+    # 14. F-CTL-08 正例与反例：非宿主含点号目录 v1.0 正确透传 -ContractPath 给真实 run-exploit-gate.ps1；缺失 run-exploit-gate.ps1 时 fail-closed
+    $dottedDir = Join-Path $tempRoot 'v1.0'
+    New-Item -ItemType Directory -Path $dottedDir -Force | Out-Null
+    $dottedContract = Join-Path $dottedDir '06_design_contract.md'
+    $dottedBody = ($simpleBody -replace '# Simple T4 Contract', "# Dotted Dir Contract`n<!-- exploit-target: {`"moduleIds`":[`"0x15`"],`"fuzzerTestClasses`":[`"cn.game.games.core.guard.exploit.ExploitRedTeamPlatformTest`"],`"vectors`":[`"EXP-01`"]} -->")
+    [IO.File]::WriteAllText($dottedContract, $dottedBody, [Text.UTF8Encoding]::new($false))
+    $missingExpDir = Join-Path $tempRoot 'missing-exp-scripts'
+    New-Item -ItemType Directory -Path $missingExpDir -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $mockScriptsDir 'run-arch-guard.ps1') -Destination (Join-Path $missingExpDir 'run-arch-guard.ps1')
+    [IO.File]::WriteAllText((Join-Path $missingExpDir 'run-mutation-gate.ps1'), $okMutBody, [Text.UTF8Encoding]::new($false))
+    $missingExpOut = (& pwsh -NoProfile -File $gateScript -ContractPath $dottedContract -SkipCompile -ScriptsDir $missingExpDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $missingExpOut -match 'T4_GATE_RUNNER_MISSING') "Missing run-exploit-gate.ps1 must fail-closed: $missingExpOut"
+
+    $expOnlyCallLog = Join-Path $tempRoot 'dotted-exp.log'
+    [IO.File]::WriteAllText((Join-Path $missingExpDir 'run-exploit-gate.ps1'), "param([Parameter(ValueFromRemainingArguments=`$true)][object[]]`$Rest)`nSet-Content -LiteralPath '$expOnlyCallLog' -Value (`$Rest -join ' ')`nexit 0", [Text.UTF8Encoding]::new($false))
+    $dottedOut = (& pwsh -NoProfile -File $gateScript -ContractPath $dottedContract -SkipCompile -ScriptsDir $missingExpDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $dottedOut -match 'T4_ZERO_BUG_GATE_PASS') "Dotted external contract dir should pass with -ContractPath forwarding: $dottedOut"
+    $dottedArgs = Get-Content -LiteralPath $expOnlyCallLog -Raw
+    Assert-Check ($dottedArgs -match '-ContractPath' -and $dottedArgs -notmatch '-Feature\s+v1\.0') "External dotted dir must pass -ContractPath without invalid -Feature v1.0: $dottedArgs"
+
+    Write-Output 'T4_ZERO_BUG_GATE_TESTS_PASS: checks=14'
 } finally {
     $env:AI_SOP_SPEC_DIR = $savedSpecDir
     if (Test-Path -LiteralPath $tempRoot) {

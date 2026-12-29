@@ -30,37 +30,44 @@ foreach ($vec in @('EXP-01', 'EXP-02', 'EXP-03', 'EXP-04', 'EXP-05', 'EXP-06', '
     [void]$allowedExploitVectors.Add($vec)
 }
 
-function Strip-MarkdownCodeBlocksAndSpans([string]$Text) {
-    $lines = $Text -split "`r?`n"
-    $cleanLines = [System.Collections.Generic.List[string]]::new()
-    $inFence = $false
-    foreach ($line in $lines) {
-        if ($line -match '^\s*(```|~~~)') {
-            $inFence = -not $inFence
-            continue
-        }
-        if (-not $inFence) {
-            $cleanLines.Add($line)
-        }
-    }
-    $joined = $cleanLines -join "`n"
-    return [regex]::Replace($joined, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
-}
-
 function Strip-MarkdownFencesOnly([string]$Text) {
     $lines = $Text -split "`r?`n"
     $cleanLines = [System.Collections.Generic.List[string]]::new()
     $inFence = $false
+    $fenceChar = ''
+    $fenceLen = 0
     foreach ($line in $lines) {
-        if ($line -match '^\s*(```|~~~)') {
-            $inFence = -not $inFence
-            continue
-        }
         if (-not $inFence) {
+            if ($line -match '^\s{0,3}(`{3,}|~{3,})(.*)$') {
+                $marker = $Matches[1]
+                $info = $Matches[2]
+                # CommonMark: backtick fence info string cannot contain backticks
+                if ($marker[0] -eq '`' -and $info.Contains('`')) {
+                    $cleanLines.Add($line)
+                    continue
+                }
+                $inFence = $true
+                $fenceChar = [string]$marker[0]
+                $fenceLen = $marker.Length
+                continue
+            }
             $cleanLines.Add($line)
+        } else {
+            $closePattern = '^\s{0,3}' + [regex]::Escape($fenceChar) + '{' + $fenceLen + ',}\s*$'
+            if ($line -match $closePattern) {
+                $inFence = $false
+                $fenceChar = ''
+                $fenceLen = 0
+            }
         }
     }
     return $cleanLines
+}
+
+function Strip-MarkdownCodeBlocksAndSpans([string]$Text) {
+    $cleanLines = Strip-MarkdownFencesOnly -Text $Text
+    $joined = $cleanLines -join "`n"
+    return [regex]::Replace($joined, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
 }
 
 function Split-MarkdownTableRow([string]$Line) {
@@ -70,24 +77,57 @@ function Split-MarkdownTableRow([string]$Line) {
     $cells = [System.Collections.Generic.List[string]]::new()
     $sb = [System.Text.StringBuilder]::new()
     $escaped = $false
-    for ($i = 0; $i -lt $trimmed.Length; $i++) {
+    $codeFenceLen = 0
+    $i = 0
+    while ($i -lt $trimmed.Length) {
         $ch = $trimmed[$i]
+        if ($codeFenceLen -gt 0) {
+            if ($ch -eq '`') {
+                $runLen = 0
+                while (($i + $runLen) -lt $trimmed.Length -and $trimmed[$i + $runLen] -eq '`') {
+                    $runLen++
+                }
+                [void]$sb.Append($trimmed.Substring($i, $runLen))
+                if ($runLen -eq $codeFenceLen) {
+                    $codeFenceLen = 0
+                }
+                $i += $runLen
+                continue
+            }
+            [void]$sb.Append($ch)
+            $i++
+            continue
+        }
         if ($escaped) {
             [void]$sb.Append($ch)
             $escaped = $false
+            $i++
             continue
         }
         if ($ch -eq '\') {
             $escaped = $true
             [void]$sb.Append($ch)
+            $i++
+            continue
+        }
+        if ($ch -eq '`') {
+            $runLen = 0
+            while (($i + $runLen) -lt $trimmed.Length -and $trimmed[$i + $runLen] -eq '`') {
+                $runLen++
+            }
+            [void]$sb.Append($trimmed.Substring($i, $runLen))
+            $codeFenceLen = $runLen
+            $i += $runLen
             continue
         }
         if ($ch -eq '|') {
             $cells.Add($sb.ToString().Trim())
             [void]$sb.Clear()
+            $i++
             continue
         }
         [void]$sb.Append($ch)
+        $i++
     }
     $cells.Add($sb.ToString().Trim())
     return $cells.ToArray()
@@ -107,6 +147,11 @@ function Test-HexModuleId([string]$Value) {
     return ($Value -match '^0x[0-9a-fA-F]+$')
 }
 
+function Test-JsonNumber([object]$Value) {
+    if ($null -eq $Value) { return $false }
+    return ($Value -is [int] -or $Value -is [long] -or $Value -is [double] -or $Value -is [decimal] -or $Value -is [float])
+}
+
 function Test-PositiveInt([object]$Value) {
     if ($null -eq $Value) { return $false }
     if ($Value -is [int] -or $Value -is [long]) {
@@ -123,27 +168,30 @@ function Test-NonNegativeInt([object]$Value) {
     return $false
 }
 
-function Assert-ValidPfsClientSyncContract([string]$RawContent, [string]$FilePath, [bool]$MustRequireSyncColumn) {
-    $lines = Strip-MarkdownFencesOnly -Text $RawContent
+function Assert-ValidPfsClientSyncContract([System.Collections.Generic.List[string]]$UnfencedLines, [string]$FilePath, [bool]$MustRequireSyncColumn) {
     $foundPfsTable = $false
     $foundSyncColumn = $false
     $idx = 0
 
-    while ($idx -lt $lines.Count) {
-        $line = $lines[$idx]
-        if ($line -match '^\s*\|' -and ($idx + 1 -lt $lines.Count) -and (Test-MarkdownSeparatorRow $lines[$idx + 1])) {
+    while ($idx -lt $UnfencedLines.Count) {
+        $line = $UnfencedLines[$idx]
+        if ($line -match '^\s*\|' -and ($idx + 1 -lt $UnfencedLines.Count) -and (Test-MarkdownSeparatorRow $UnfencedLines[$idx + 1])) {
             $headers = Split-MarkdownTableRow $line
             $dataRows = [System.Collections.Generic.List[string]]::new()
             $rowIdx = $idx + 2
-            while ($rowIdx -lt $lines.Count -and $lines[$rowIdx] -match '^\s*\|') {
-                $dataRows.Add($lines[$rowIdx])
+            while ($rowIdx -lt $UnfencedLines.Count -and $UnfencedLines[$rowIdx] -match '^\s*\|') {
+                $dataRows.Add($UnfencedLines[$rowIdx])
                 $rowIdx++
             }
 
             $pfsRows = [System.Collections.Generic.List[string]]::new()
             foreach ($dr in $dataRows) {
-                if ($dr -match '^\s*\|\s*`?PFS-\d+`?(?:\s+[^|\r\n]+)?\s*\|') {
-                    $pfsRows.Add($dr)
+                $rowCells = Split-MarkdownTableRow $dr
+                if ($rowCells.Count -gt 0) {
+                    $firstCellClean = ($rowCells[0] -replace '[*_~`]', '').Trim()
+                    if ($firstCellClean -match '^PFS-\d+\b') {
+                        $pfsRows.Add($dr)
+                    }
                 }
             }
 
@@ -161,11 +209,11 @@ function Assert-ValidPfsClientSyncContract([string]$RawContent, [string]$FilePat
                     $foundSyncColumn = $true
                     foreach ($pfsRow in $pfsRows) {
                         $cells = Split-MarkdownTableRow $pfsRow
-                        $pfsId = if ($cells.Count -gt 0) { $cells[0] } else { 'PFS-?' }
+                        $pfsId = if ($cells.Count -gt 0) { ($cells[0] -replace '[*_~`]', '').Trim() } else { 'PFS-?' }
                         if ($syncColIdx -ge $cells.Count) {
                             throw "INVALID_PFS_CLIENT_SYNC_CELL: Row '$pfsId' is missing the client sync contract column cell in $FilePath"
                         }
-                        $syncCell = $cells[$syncColIdx].Trim(' ', '`')
+                        $syncCell = $cells[$syncColIdx].Trim(' ', '`', '*', '_')
                         if ([string]::IsNullOrWhiteSpace($syncCell) -or
                             $syncCell -match '^(?:-+|N/A|TBD|TODO|无|待定|空)$' -or
                             $syncCell -match 'TODO_CONTRACT_') {
@@ -197,6 +245,8 @@ function Assert-ValidDesignContract([string]$FilePath, [bool]$RequireTables, [bo
         throw "DESIGN_CONTRACT_NOT_FOUND: $FilePath"
     }
     $rawContent = [IO.File]::ReadAllText($FilePath, [Text.Encoding]::UTF8)
+    $unFencedLines = Strip-MarkdownFencesOnly -Text $rawContent
+    $unFencedText = $unFencedLines -join "`n"
     $stripped = Strip-MarkdownCodeBlocksAndSpans -Text $rawContent
 
     # 1. 可选 mutation-target 元数据校验
@@ -250,14 +300,20 @@ function Assert-ValidDesignContract([string]$FilePath, [bool]$RequireTables, [bo
         if ($null -eq $parsed.PSObject.Properties['minMutationScore']) {
             throw "MISSING_MIN_MUTATION_SCORE: mutation-target.minMutationScore is required in $FilePath"
         }
+        if (-not (Test-JsonNumber $parsed.minMutationScore)) {
+            throw "INVALID_MIN_MUTATION_SCORE: minMutationScore must be a JSON number in $FilePath"
+        }
         $score = [double]$parsed.minMutationScore
-        if ($score -le 0.0 -or $score -gt 1.0) {
+        if ([double]::IsNaN($score) -or [double]::IsInfinity($score) -or $score -le 0.0 -or $score -gt 1.0) {
             throw "INVALID_MIN_MUTATION_SCORE: minMutationScore ($score) must be within (0.0, 1.0] in $FilePath"
         }
         if ($null -eq $parsed.PSObject.Properties['enforceZeroCriticalSurvivors'] -or -not ($parsed.enforceZeroCriticalSurvivors -is [bool])) {
             throw "INVALID_CRITICAL_SURVIVORS_FLAG: enforceZeroCriticalSurvivors must be boolean in $FilePath"
         }
         if ($null -ne $parsed.PSObject.Properties['maxTimedOutRatio']) {
+            if (-not (Test-JsonNumber $parsed.maxTimedOutRatio)) {
+                throw "INVALID_MAX_TIMED_OUT_RATIO: maxTimedOutRatio must be a JSON number in $FilePath"
+            }
             $maxTo = [double]$parsed.maxTimedOutRatio
             if ([double]::IsNaN($maxTo) -or [double]::IsInfinity($maxTo) -or $maxTo -le 0.0 -or $maxTo -gt 1.0) {
                 throw "INVALID_MAX_TIMED_OUT_RATIO: maxTimedOutRatio ($maxTo) must be within (0.0, 1.0] in $FilePath"
@@ -475,20 +531,20 @@ function Assert-ValidDesignContract([string]$FilePath, [bool]$RequireTables, [bo
     $clientSyncVerified = $false
 
     if ($effectiveStrict) {
-        if ($rawContent -match 'TODO_CONTRACT_[A-Za-z0-9_\p{L}]+') {
+        if ($unFencedText -match 'TODO_CONTRACT_[A-Za-z0-9_\p{L}]+') {
             throw "UNRESOLVED_CONTRACT_PLACEHOLDER: Found unresolved TODO_CONTRACT_* placeholder in $FilePath"
         }
-        # 校验三张核心结构化契约表格均至少拥有一行正式编号记录（STM-xx / INV-xx / PFS-xx）
-        if ($rawContent -notmatch '(?m)^\s*\|\s*`?STM-\d+`?(?:\s+[^|\r\n]+)?\s*\|') {
-            throw "MISSING_STATE_TRANSITION_MATRIX_ROW: Structured contract must contain at least one '| STM-01 | ... |' table row in $FilePath"
+        # 校验三张核心结构化契约表格均至少拥有一行非代码块围栏内的正式编号记录（STM-xx / INV-xx / PFS-xx，支持粗体/反引号）
+        if ($unFencedText -notmatch '(?m)^\s*\|\s*(?:[*_~`]+\s*)?STM-\d+(?:\s*[*_~`]+)?(?:\s+[^|\r\n]+)?\s*\|') {
+            throw "MISSING_STATE_TRANSITION_MATRIX_ROW: Structured contract must contain at least one '| STM-01 | ... |' table row outside fenced code blocks in $FilePath"
         }
-        if ($rawContent -notmatch '(?m)^\s*\|\s*`?INV-\d+`?(?:\s+[^|\r\n]+)?\s*\|') {
-            throw "MISSING_CONSERVATION_INVARIANT_ROW: Structured contract must contain at least one '| INV-01 | ... |' table row in $FilePath"
+        if ($unFencedText -notmatch '(?m)^\s*\|\s*(?:[*_~`]+\s*)?INV-\d+(?:\s*[*_~`]+)?(?:\s+[^|\r\n]+)?\s*\|') {
+            throw "MISSING_CONSERVATION_INVARIANT_ROW: Structured contract must contain at least one '| INV-01 | ... |' table row outside fenced code blocks in $FilePath"
         }
-        if ($rawContent -notmatch '(?m)^\s*\|\s*`?PFS-\d+`?(?:\s+[^|\r\n]+)?\s*\|') {
-            throw "MISSING_PERSISTENCE_SEMANTICS_ROW: Structured contract must contain at least one '| PFS-01 | ... |' table row in $FilePath"
+        if ($unFencedText -notmatch '(?m)^\s*\|\s*(?:[*_~`]+\s*)?PFS-\d+(?:\s*[*_~`]+)?(?:\s+[^|\r\n]+)?\s*\|') {
+            throw "MISSING_PERSISTENCE_SEMANTICS_ROW: Structured contract must contain at least one '| PFS-01 | ... |' table row outside fenced code blocks in $FilePath"
         }
-        $clientSyncVerified = Assert-ValidPfsClientSyncContract -RawContent $rawContent -FilePath $FilePath -MustRequireSyncColumn $mustRequireClientSync
+        $clientSyncVerified = Assert-ValidPfsClientSyncContract -UnfencedLines $unFencedLines -FilePath $FilePath -MustRequireSyncColumn $mustRequireClientSync
     }
 
     return [pscustomobject]@{

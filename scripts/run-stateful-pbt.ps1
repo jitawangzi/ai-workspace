@@ -45,7 +45,7 @@ if ($MaxSteps -gt 0) {
 }
 if (-not [string]::IsNullOrWhiteSpace($Seed)) {
     $parsedSeed = 0L
-    if (-not [long]::TryParse($Seed.Trim(), [ref]$parsedSeed)) {
+    if (-not [long]::TryParse($Seed.Trim(), [System.Globalization.NumberStyles]::Integer, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$parsedSeed)) {
         throw "INVALID_STATEFUL_SEED: -Seed must be a signed 64-bit integer, got '$Seed'"
     }
     $extraArgs.Add("-Dstateful.pbt.seed=$parsedSeed")

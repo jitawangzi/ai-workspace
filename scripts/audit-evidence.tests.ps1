@@ -206,7 +206,89 @@ try {
     $emptyChkOut = (& pwsh -NoProfile -File $checkScript -CardPath $emptyChkCard -SourceRoot $srcRoot 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0 -and $emptyChkOut -match 'AUDIT_EVIDENCE_EMPTY_CHECKS') "Empty checks[] must fail: $emptyChkOut"
 
-    Write-Output 'AUDIT_EVIDENCE_TESTS_PASS: checks=11'
+    # 12. F-CTL-06 反例：Java /* ... */ 无前导 * 中间行、PowerShell # / <# ... #> 注释行与超 Int32 行号均须拦截
+    $multiCommentRel = 'game/src/main/java/cn/game/demo/Commented.java'
+    $multiCommentFull = Join-Path $srcRoot $multiCommentRel
+    [IO.File]::WriteAllLines($multiCommentFull, @(
+        'public class Commented {'
+        '    /*'
+        '    int hiddenCommentCode = 42;'
+        '    */'
+        '    public void realMethod() {}'
+        '}'
+    ), [Text.UTF8Encoding]::new($false))
+    $psRel = 'scripts/Sample.ps1'
+    $psFull = Join-Path $srcRoot $psRel
+    New-Item -ItemType Directory -Path (Split-Path -Parent $psFull) -Force | Out-Null
+    [IO.File]::WriteAllLines($psFull, @(
+        '<#'
+        '.SYNOPSIS'
+        '    block comment body'
+        '#>'
+        '# single line comment'
+        'function Invoke-RealWork { return 1 }'
+    ), [Text.UTF8Encoding]::new($false))
+
+    $mcCard = Join-Path $tempRoot 'java-block-mid.json'
+    $mcObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $mcObj.checks[0].file = $multiCommentRel; $mcObj.checks[0].line = 3; $mcObj.checks[0].symbol = 'realMethod'
+    [IO.File]::WriteAllText($mcCard, ($mcObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $mcOut = (& pwsh -NoProfile -File $checkScript -CardPath $mcCard -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $mcOut -match 'AUDIT_EVIDENCE_NON_CODE_LINE') "Interior Java /* */ comment line without leading * must fail: $mcOut"
+
+    foreach ($psCommentLine in @(2, 5)) {
+        $psCard = Join-Path $tempRoot "ps-comment-$psCommentLine.json"
+        $psObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+        $psObj.checks[0].file = $psRel; $psObj.checks[0].line = $psCommentLine; $psObj.checks[0].symbol = 'Invoke-RealWork'
+        [IO.File]::WriteAllText($psCard, ($psObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+        $psOut = (& pwsh -NoProfile -File $checkScript -CardPath $psCard -SourceRoot $srcRoot 2>&1) | Out-String
+        Assert-Check ($LASTEXITCODE -ne 0 -and $psOut -match 'AUDIT_EVIDENCE_NON_CODE_LINE') "PowerShell comment line $psCommentLine must fail: $psOut"
+    }
+
+    $bigLineCard = Join-Path $tempRoot 'big-line.json'
+    $bigLineObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $bigLineObj.checks[0].line = [long]2147483648
+    [IO.File]::WriteAllText($bigLineCard, ($bigLineObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $bigLineOut = (& pwsh -NoProfile -File $checkScript -CardPath $bigLineCard -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $bigLineOut -match 'AUDIT_EVIDENCE_LINE_OUT_OF_RANGE') "Int64 overflow line number must throw AUDIT_EVIDENCE_LINE_OUT_OF_RANGE: $bigLineOut"
+
+    # 13. F-CTL-07 反例：大小写错误符号、标点符号、裸关键字、仅存于注释的符号、重复 checks[]、伪造 finding.symbol 均须拦截
+    $wrongCaseCard = Join-Path $tempRoot 'wrong-case-symbol.json'
+    $wcObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $wcObj.checks[0].symbol = 'VERIFYPARENTOWNERSHIP'
+    [IO.File]::WriteAllText($wrongCaseCard, ($wcObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $wcOut = (& pwsh -NoProfile -File $checkScript -CardPath $wrongCaseCard -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $wcOut -match 'AUDIT_EVIDENCE_SYMBOL_NOT_FOUND') "Wrong-case symbol must fail case-sensitive check: $wcOut"
+
+    $punctCard = Join-Path $tempRoot 'punct-symbol.json'
+    $pObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $pObj.checks[0].symbol = ';'
+    [IO.File]::WriteAllText($punctCard, ($pObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $pOut = (& pwsh -NoProfile -File $checkScript -CardPath $punctCard -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $pOut -match 'AUDIT_EVIDENCE_INVALID_SYMBOL') "Punctuation symbol ';' must fail: $pOut"
+
+    $commentSymCard = Join-Path $tempRoot 'comment-only-symbol.json'
+    $csObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $csObj.checks[0].file = $multiCommentRel; $csObj.checks[0].line = 5; $csObj.checks[0].symbol = 'hiddenCommentCode'
+    [IO.File]::WriteAllText($commentSymCard, ($csObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $csOut = (& pwsh -NoProfile -File $checkScript -CardPath $commentSymCard -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $csOut -match 'AUDIT_EVIDENCE_SYMBOL_NOT_FOUND') "Symbol only inside block comment must fail: $csOut"
+
+    $dupCheckCard = Join-Path $tempRoot 'dup-check.json'
+    $dcObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $dcObj.checks = @($dcObj.checks[0], $dcObj.checks[0])
+    [IO.File]::WriteAllText($dupCheckCard, ($dcObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $dcOut = (& pwsh -NoProfile -File $checkScript -CardPath $dupCheckCard -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $dcOut -match 'AUDIT_EVIDENCE_DUPLICATE_CHECK') "Duplicate check entry must fail: $dcOut"
+
+    $badFindingSymCard = Join-Path $tempRoot 'bad-finding-sym.json'
+    $bfsObj = $cardNum | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $bfsObj.findings[0] | Add-Member -NotePropertyName 'symbol' -NotePropertyValue 'NonExistentGhostMethod' -Force
+    [IO.File]::WriteAllText($badFindingSymCard, ($bfsObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $bfsOut = (& pwsh -NoProfile -File $checkScript -CardPath $badFindingSymCard -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $bfsOut -match 'AUDIT_EVIDENCE_SYMBOL_NOT_FOUND') "Fabricated finding.symbol must fail: $bfsOut"
+
+    Write-Output 'AUDIT_EVIDENCE_TESTS_PASS: checks=13'
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

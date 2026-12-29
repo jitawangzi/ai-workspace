@@ -22,6 +22,7 @@
 param(
     [string]$Seed = '',
     [string]$Feature = '',
+    [string]$ContractPath = '',
     [switch]$RequireCli,
     [switch]$SkipCompile
 )
@@ -34,13 +35,30 @@ function Strip-MarkdownCodeBlocks([string]$Text) {
     $lines = $Text -split "`r?`n"
     $clean = [System.Collections.Generic.List[string]]::new()
     $inFence = $false
+    $fenceChar = ''
+    $fenceLen = 0
     foreach ($line in $lines) {
-        if ($line -match '^\s*(```|~~~)') {
-            $inFence = -not $inFence
-            continue
-        }
         if (-not $inFence) {
+            if ($line -match '^\s{0,3}(`{3,}|~{3,})(.*)$') {
+                $marker = $Matches[1]
+                $info = $Matches[2]
+                if ($marker[0] -eq '`' -and $info.Contains('`')) {
+                    $clean.Add($line)
+                    continue
+                }
+                $inFence = $true
+                $fenceChar = [string]$marker[0]
+                $fenceLen = $marker.Length
+                continue
+            }
             $clean.Add($line)
+        } else {
+            $closePattern = '^\s{0,3}' + [regex]::Escape($fenceChar) + '{' + $fenceLen + ',}\s*$'
+            if ($line -match $closePattern) {
+                $inFence = $false
+                $fenceChar = ''
+                $fenceLen = 0
+            }
         }
     }
     $joined = $clean -join "`n"
@@ -70,7 +88,7 @@ try {
         }
     }
 
-    $isDefaultPlatform = [string]::IsNullOrWhiteSpace($Feature) -or ($Feature -ieq 'DeterministicSimulationPlatform')
+    $isDefaultPlatform = [string]::IsNullOrWhiteSpace($ContractPath) -and ([string]::IsNullOrWhiteSpace($Feature) -or ($Feature -ieq 'DeterministicSimulationPlatform'))
     if ($isDefaultPlatform) {
         $contractPath = Join-Path $hostRoot '.ai-specs/features/DeterministicSimulationPlatform/06_design_contract.md'
         Write-Host '[dst-gate] 校验平台设计契约与 dst-target / quint-spec 元数据...'
@@ -112,10 +130,17 @@ try {
         exit 0
     }
 
-    $featuresRoot = [IO.Path]::GetFullPath((Join-Path $hostRoot '.ai-specs/features')).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
-    $featureContract = [IO.Path]::GetFullPath((Join-Path $hostRoot ".ai-specs/features/$Feature/06_design_contract.md"))
-    if (-not $featureContract.StartsWith($featuresRoot, [StringComparison]::OrdinalIgnoreCase)) {
-        throw "INVALID_DST_FEATURE_PATH: resolved contract '$featureContract' escapes .ai-specs/features"
+    if (-not [string]::IsNullOrWhiteSpace($ContractPath)) {
+        $featureContract = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ContractPath))
+        if (-not (Test-Path -LiteralPath $featureContract -PathType Leaf)) {
+            throw "DST_CONTRACT_NOT_FOUND: Specified contract path does not exist: '$featureContract'"
+        }
+    } else {
+        $featuresRoot = [IO.Path]::GetFullPath((Join-Path $hostRoot '.ai-specs/features')).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+        $featureContract = [IO.Path]::GetFullPath((Join-Path $hostRoot ".ai-specs/features/$Feature/06_design_contract.md"))
+        if (-not $featureContract.StartsWith($featuresRoot, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "INVALID_DST_FEATURE_PATH: resolved contract '$featureContract' escapes .ai-specs/features"
+        }
     }
     & pwsh -NoProfile -File './.ai-workspace/scripts/check-design-contract.ps1' `
         -ContractPath $featureContract `
@@ -133,17 +158,20 @@ try {
     $suiteClass = [string]$dstMeta.suiteClass
     $replayProp = [string]$dstMeta.replayProperty
 
-    $featureJvmArgs = @(
-        '-NoProfile',
-        '-File', './.ai-stack/scripts/run-jvm-tests.ps1',
-        '-Project', 'game',
-        '-Test', $suiteClass
-    )
-    if ($hasSeed) {
-        Write-Host "[dst-gate] 启用单种子精确重放: -D${replayProp}=$parsedSeed"
-        $featureJvmArgs += @('-ExtraArgs', "-D${replayProp}=$parsedSeed")
+    $featureJvmParams = @{
+        Project = 'game'
+        Test    = $suiteClass
     }
-    & pwsh @featureJvmArgs
+    if ($hasSeed) {
+        $seedProps = [System.Collections.Generic.List[string]]::new()
+        $seedProps.Add("-D${replayProp}=$parsedSeed")
+        if ($replayProp -ne 'dst.seed') {
+            $seedProps.Add("-Ddst.seed=$parsedSeed")
+        }
+        Write-Host "[dst-gate] 启用单种子精确重放: $($seedProps -join ' ')"
+        $featureJvmParams['ExtraArgs'] = $seedProps.ToArray()
+    }
+    & './.ai-stack/scripts/run-jvm-tests.ps1' @featureJvmParams
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }

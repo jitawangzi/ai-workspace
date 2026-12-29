@@ -74,7 +74,12 @@ exit 0
     $failOut = (& pwsh -NoProfile -File $scriptUnderTest -TestClass 'FailExitCodeTest' 2>&1) | Out-String
     Assert ($LASTEXITCODE -eq 17) "Expected exit code 17 propagation, got $LASTEXITCODE; output: $failOut"
 
-    Write-Output 'STATEFUL_PBT_SCRIPT_TESTS_PASS: checks=6'
+    # 6. F-CTL-11 正例：在非 ASCII 负号区域设置（sv-SE）下 -Seed -42 必须按 InvariantCulture 正常解析
+    $svScript = "[System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('sv-SE'); & '$scriptUnderTest' -TestClass 'ShopStatefulTest' -Seed '-42'"
+    $svOut = (& pwsh -NoProfile -Command $svScript 2>&1) | Out-String
+    Assert ($LASTEXITCODE -eq 0 -and $svOut -match '-Dstateful\.pbt\.seed=-42,-Dpbt\.seed=-42') "Negative seed must parse under sv-SE culture: $svOut"
+
+    Write-Output 'STATEFUL_PBT_SCRIPT_TESTS_PASS: checks=7'
 } finally {
     $env:PATH = $savedPath
     $physical = Resolve-PhysicalPathIdentity $fixture

@@ -5,27 +5,11 @@
 .DESCRIPTION
     依据目标功能 06_design_contract.md 的三表契约与元数据靶点，自动完成静态契约校验并按特征动态强绑四阶段质量底座：
     1. 必跑静态契约校验（三表完备 + PFS-* 客户端同步契约列 + 零 TODO_CONTRACT_ 占位符）；
-    2. 必跑 arch-guard（五大字节码静态门禁 + 运行时串行域/双域持久化/20 类奖励对账）；
+    2. 必跑 arch-guard（五大字节码静态门禁 + 运行时串行域/双域持久化/20 类奖励对账 + S2 客户端三态视图预言机）；
     3. T4 强制声明 <!-- mutation-target: {...} --> 且 enforceZeroCriticalSurvivors=true，必跑 mutation-gate（高危变异 0 存活）；
     4. 状态机/跨周期特征契约强制声明 <!-- pbt-target: {...} --> 并自动串联 stateful-pbt；
     5. 跨服/异步锁/超时故障特征契约强制声明 <!-- dst-target: {...} --> 或 <!-- quint-spec: {...} --> 并自动串联 dst-gate / check-quint-spec；
-    6. 声明 <!-- exploit-target: {...} --> 时自动串联 run-exploit-gate.ps1（或直接经 run-jvm-tests.ps1 运行声明的 fuzzerTestClasses）。
-.PARAMETER Feature
-    可选功能目录名；未传且未传 -ContractPath 时自动读取 $env:AI_SOP_SPEC_DIR/06_design_contract.md。
-.PARAMETER ContractPath
-    可选设计契约文件路径（优先于 -Feature 与 $env:AI_SOP_SPEC_DIR）。
-.PARAMETER RequireSpecGrill
-    强制要求契约包含已通过（checkedItems=10, status=PASSED）的 <!-- spec-grill: {...} --> 留痕块。
-.PARAMETER RequireCleanRoom
-    向 mutation-gate 透传 -RequireCleanRoom 强制物理净室 AST 门禁。
-.PARAMETER RequireQuintCli
-    向 dst-gate / check-quint-spec 透传 -RequireCli。
-.PARAMETER SkipCompile
-    跳过前置统一 Maven 生产编译（仅用于外层已完成编译或隔离单测）。
-.PARAMETER PlanOnly
-    仅解析契约、执行静态与动态必填特征核验并输出 JSON 执行计划，不启动 JVM 门禁。
-.PARAMETER ScriptsDir
-    可选子门禁脚本目录覆写（默认当前 .ai-workspace/scripts，仅供隔离自动化回归测试注入 mock runner）。
+    6. 声明 <!-- exploit-target: {...} --> 时强绑 run-exploit-gate.ps1（Fail-Closed，绝不静默降级）。
 #>
 [CmdletBinding()]
 param(
@@ -43,39 +27,46 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $aiRoot = Split-Path -Parent $PSScriptRoot
 $hostRoot = Split-Path -Parent $aiRoot
+$hostSpecsFeaturesPrefix = [IO.Path]::GetFullPath((Join-Path $hostRoot '.ai-specs/features')).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
 $effectiveScriptsDir = if ([string]::IsNullOrWhiteSpace($ScriptsDir)) { $PSScriptRoot } else { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ScriptsDir) }
-
-function Strip-MarkdownCodeBlocksAndSpans([string]$Text) {
-    $lines = $Text -split "`r?`n"
-    $cleanLines = [System.Collections.Generic.List[string]]::new()
-    $inFence = $false
-    foreach ($line in $lines) {
-        if ($line -match '^\s*(```|~~~)') {
-            $inFence = -not $inFence
-            continue
-        }
-        if (-not $inFence) {
-            $cleanLines.Add($line)
-        }
-    }
-    $joined = $cleanLines -join "`n"
-    return [regex]::Replace($joined, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
-}
 
 function Strip-MarkdownFencesOnly([string]$Text) {
     $lines = $Text -split "`r?`n"
     $cleanLines = [System.Collections.Generic.List[string]]::new()
     $inFence = $false
+    $fenceChar = ''
+    $fenceLen = 0
     foreach ($line in $lines) {
-        if ($line -match '^\s*(```|~~~)') {
-            $inFence = -not $inFence
-            continue
-        }
         if (-not $inFence) {
+            if ($line -match '^\s{0,3}(`{3,}|~{3,})(.*)$') {
+                $marker = $Matches[1]
+                $info = $Matches[2]
+                if ($marker[0] -eq '`' -and $info.Contains('`')) {
+                    $cleanLines.Add($line)
+                    continue
+                }
+                $inFence = $true
+                $fenceChar = [string]$marker[0]
+                $fenceLen = $marker.Length
+                continue
+            }
             $cleanLines.Add($line)
+        } else {
+            $closePattern = '^\s{0,3}' + [regex]::Escape($fenceChar) + '{' + $fenceLen + ',}\s*$'
+            if ($line -match $closePattern) {
+                $inFence = $false
+                $fenceChar = ''
+                $fenceLen = 0
+            }
         }
     }
     return $cleanLines
+}
+
+function Strip-MarkdownCodeBlocksAndSpans([string]$Text) {
+    $cleanLines = Strip-MarkdownFencesOnly -Text $Text
+    $joined = $cleanLines -join "`n"
+    return [regex]::Replace($joined, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
 }
 
 function Try-ParseSingleLineTarget([string]$StrippedContent, [string]$TagName) {
@@ -90,7 +81,7 @@ function Try-ParseSingleLineTarget([string]$StrippedContent, [string]$TagName) {
 
 function Resolve-TargetContract {
     if (-not [string]::IsNullOrWhiteSpace($ContractPath)) {
-        $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ContractPath)
+        $resolved = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ContractPath))
         if (-not (Test-Path -LiteralPath $resolved -PathType Leaf)) {
             throw "T4_GATE_CONTRACT_MISSING: Specified contract path does not exist: '$resolved'"
         }
@@ -98,7 +89,7 @@ function Resolve-TargetContract {
         return [pscustomobject]@{
             ContractPath   = $resolved
             FeatureName    = $derivedFeature
-            IsHostSpecPath = $resolved.StartsWith((Join-Path $hostRoot '.ai-specs/features'), [System.StringComparison]::OrdinalIgnoreCase)
+            IsHostSpecPath = $resolved.StartsWith($hostSpecsFeaturesPrefix, [System.StringComparison]::OrdinalIgnoreCase)
         }
     }
 
@@ -106,7 +97,7 @@ function Resolve-TargetContract {
         if ($Feature -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]*$') {
             throw "T4_GATE_INVALID_FEATURE_NAME: -Feature '$Feature' must be a single alphanumeric feature directory name"
         }
-        $candidate = Join-Path $hostRoot ".ai-specs/features/$Feature/06_design_contract.md"
+        $candidate = [IO.Path]::GetFullPath((Join-Path $hostRoot ".ai-specs/features/$Feature/06_design_contract.md"))
         if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
             throw "T4_GATE_CONTRACT_MISSING: Design contract not found for feature '$Feature': '$candidate'"
         }
@@ -121,14 +112,14 @@ function Resolve-TargetContract {
     if ([string]::IsNullOrWhiteSpace($specDir) -or -not (Test-Path -LiteralPath $specDir -PathType Container)) {
         throw "T4_GATE_SPEC_DIR_MISSING: 未显式传入 -Feature/-ContractPath 且环境变量 AI_SOP_SPEC_DIR 未设置或目录不存在（'$specDir'）。请通过 SOP Task Run -Profile t4-zero-bug-gate 在 T4 功能任务中运行，或显式传入 -Feature / -ContractPath。"
     }
-    $fromEnv = Join-Path $specDir '06_design_contract.md'
+    $fromEnv = [IO.Path]::GetFullPath((Join-Path $specDir '06_design_contract.md'))
     if (-not (Test-Path -LiteralPath $fromEnv -PathType Leaf)) {
         throw "T4_GATE_CONTRACT_MISSING: 未找到设计契约文件 '$fromEnv'。"
     }
     return [pscustomobject]@{
         ContractPath   = $fromEnv
         FeatureName    = Split-Path -Leaf $specDir
-        IsHostSpecPath = $fromEnv.StartsWith((Join-Path $hostRoot '.ai-specs/features'), [System.StringComparison]::OrdinalIgnoreCase)
+        IsHostSpecPath = $fromEnv.StartsWith($hostSpecsFeaturesPrefix, [System.StringComparison]::OrdinalIgnoreCase)
     }
 }
 
@@ -173,13 +164,13 @@ if ($true -ne $mutationTarget.enforceZeroCriticalSurvivors) {
     throw "T4_GATE_CRITICAL_SURVIVORS_NOT_ENFORCED: T4 门禁要求 mutation-target.enforceZeroCriticalSurvivors 必须为 true，严禁放行游戏服高危变异存活 ($resolvedContractPath)"
 }
 
-# 3. 扫描 STM-* 与 PFS-* 数据行特征，防止状态机/跨周期或跨服/异步锁玩法遗漏对应门禁声明
+# 3. 扫描 STM-* 与 PFS-* 数据行特征（支持粗体/斜体/反引号格式），防止状态机/跨周期或跨服/异步锁玩法遗漏对应门禁声明
 $stmRows = [System.Collections.Generic.List[string]]::new()
 $pfsRows = [System.Collections.Generic.List[string]]::new()
 foreach ($ln in $unFencedLines) {
-    if ($ln -match '^\s*\|\s*`?STM-\d+`?(?:\s+[^|\r\n]+)?\s*\|') {
+    if ($ln -match '^\s*\|\s*(?:[*_~`]+\s*)?STM-\d+(?:\s*[*_~`]+)?(?:\s+[^|\r\n]+)?\s*\|') {
         $stmRows.Add($ln)
-    } elseif ($ln -match '^\s*\|\s*`?PFS-\d+`?(?:\s+[^|\r\n]+)?\s*\|') {
+    } elseif ($ln -match '^\s*\|\s*(?:[*_~`]+\s*)?PFS-\d+(?:\s*[*_~`]+)?(?:\s+[^|\r\n]+)?\s*\|') {
         $pfsRows.Add($ln)
     }
 }
@@ -216,14 +207,14 @@ if ($null -ne $exploitTarget) {
 }
 
 $planSummary = [ordered]@{
-    feature              = $featureName
-    contractPath         = $resolvedContractPath
-    specGrillPresent     = ($null -ne $specGrill)
-    stmRowCount          = $stmRows.Count
-    pfsRowCount          = $pfsRows.Count
-    requiresStatefulPbt  = $requiresStatefulPbt
-    requiresDstOrQuint   = $requiresDstOrQuint
-    plannedGates         = @($plannedGates.ToArray())
+    feature             = $featureName
+    contractPath        = $resolvedContractPath
+    specGrillPresent    = ($null -ne $specGrill)
+    stmRowCount         = $stmRows.Count
+    pfsRowCount         = $pfsRows.Count
+    requiresStatefulPbt = $requiresStatefulPbt
+    requiresDstOrQuint  = $requiresDstOrQuint
+    plannedGates        = @($plannedGates.ToArray())
 }
 
 if ($PlanOnly.IsPresent) {
@@ -234,7 +225,7 @@ if ($PlanOnly.IsPresent) {
 
 Push-Location $hostRoot
 try {
-    # 5. 统一执行一次生产编译，避免四个子门禁重复触发 Maven 编译
+    # 5. 统一执行一次生产编译，避免多个子门禁重复触发 Maven 编译
     if (-not $SkipCompile.IsPresent) {
         Write-Host '[t4-zero-bug-gate] 执行全工程生产代码统一编译...'
         & mvn -B '-DskipTests' compile
@@ -271,6 +262,9 @@ try {
             $mutArgs += @('-AcceptanceModuleIds', ($mutationTarget.acceptanceModuleIds -join ','))
         }
         $mutArgs += @('-MinMutationScore', ([double]$mutationTarget.minMutationScore).ToString([System.Globalization.CultureInfo]::InvariantCulture))
+        if ($null -ne $mutationTarget.PSObject.Properties['maxTimedOutRatio'] -and $null -ne $mutationTarget.maxTimedOutRatio) {
+            $mutArgs += @('-MaxTimedOutRatio', ([double]$mutationTarget.maxTimedOutRatio).ToString([System.Globalization.CultureInfo]::InvariantCulture))
+        }
     }
     if ($RequireCleanRoom.IsPresent) {
         $mutArgs += '-RequireCleanRoom'
@@ -281,7 +275,7 @@ try {
         throw "T4_GATE_MUTATION_FAILED: mutation-gate failed with exit code $LASTEXITCODE"
     }
 
-    # Gate 3: stateful-pbt（声明 pbt-target 时按目标类逐一或批量执行）
+    # Gate 3: stateful-pbt（声明 pbt-target 时按目标类执行）
     if ($null -ne $pbtTarget) {
         $pbtScript = Join-Path $effectiveScriptsDir 'run-stateful-pbt.ps1'
         if (-not (Test-Path -LiteralPath $pbtScript -PathType Leaf)) {
@@ -308,7 +302,15 @@ try {
         if (-not (Test-Path -LiteralPath $dstScript -PathType Leaf)) {
             throw "T4_GATE_RUNNER_MISSING: Missing dst-gate runner script: $dstScript"
         }
-        $dstArgs = @('-NoProfile', '-File', $dstScript, '-SkipCompile', '-Feature', $featureName)
+        $dstArgs = @('-NoProfile', '-File', $dstScript, '-SkipCompile')
+        if ($targetInfo.IsHostSpecPath) {
+            $dstArgs += @('-Feature', $featureName)
+        } else {
+            if ($featureName -match '^[A-Za-z0-9][A-Za-z0-9_-]*$') {
+                $dstArgs += @('-Feature', $featureName)
+            }
+            $dstArgs += @('-ContractPath', $resolvedContractPath)
+        }
         if ($RequireQuintCli.IsPresent) {
             $dstArgs += '-RequireCli'
         }
@@ -322,39 +324,36 @@ try {
         if (-not (Test-Path -LiteralPath $quintScript -PathType Leaf)) {
             throw "T4_GATE_RUNNER_MISSING: Missing check-quint-spec runner script: $quintScript"
         }
-        foreach ($sf in $quintSpec.specFiles) {
-            $qArgs = @('-NoProfile', '-File', $quintScript, '-SpecFile', $sf)
-            if ($RequireQuintCli.IsPresent) {
-                $qArgs += '-RequireCli'
-            }
-            Write-Host "[t4-zero-bug-gate] [4] 校验 Quint 形式化规约: $sf..."
-            & pwsh @qArgs
-            if ($LASTEXITCODE -ne 0) {
-                throw "T4_GATE_QUINT_FAILED: check-quint-spec failed for '$sf' with exit code $LASTEXITCODE"
-            }
+        $qArgs = @('-NoProfile', '-File', $quintScript, '-ContractPath', $resolvedContractPath)
+        if ($RequireQuintCli.IsPresent) {
+            $qArgs += '-RequireCli'
+        }
+        Write-Host "[t4-zero-bug-gate] [4] 校验 Quint 形式化规约与全部不变量: $resolvedContractPath..."
+        & pwsh @qArgs
+        if ($LASTEXITCODE -ne 0) {
+            throw "T4_GATE_QUINT_FAILED: check-quint-spec failed for '$resolvedContractPath' with exit code $LASTEXITCODE"
         }
     }
 
-    # Gate 5: exploit-gate（对接 Wave 2 S5 run-exploit-gate.ps1，未落地前直调 run-jvm-tests.ps1 防止静默跳过）
+    # Gate 5: exploit-gate（Fail-Closed，绝不降级丢 vectors/moduleIds）
     if ($null -ne $exploitTarget) {
         $exploitScript = Join-Path $effectiveScriptsDir 'run-exploit-gate.ps1'
-        if (Test-Path -LiteralPath $exploitScript -PathType Leaf) {
-            $expArgs = @('-NoProfile', '-File', $exploitScript, '-SkipCompile', '-Feature', $featureName)
-            if (-not $targetInfo.IsHostSpecPath) {
-                $expArgs += @('-ContractPath', $resolvedContractPath)
-            }
-            Write-Host "[t4-zero-bug-gate] [5] 执行 exploit-gate: feature=$featureName..."
-            & pwsh @expArgs
-            if ($LASTEXITCODE -ne 0) {
-                throw "T4_GATE_EXPLOIT_FAILED: exploit-gate failed with exit code $LASTEXITCODE"
-            }
+        if (-not (Test-Path -LiteralPath $exploitScript -PathType Leaf)) {
+            throw "T4_GATE_RUNNER_MISSING: Missing exploit-gate runner script: $exploitScript"
+        }
+        $expArgs = @('-NoProfile', '-File', $exploitScript, '-SkipCompile')
+        if ($targetInfo.IsHostSpecPath) {
+            $expArgs += @('-Feature', $featureName)
         } else {
-            $fuzzerSelector = ($exploitTarget.fuzzerTestClasses -join ',')
-            Write-Host "[t4-zero-bug-gate] [5] 执行 exploit-target JUnit 回归: $fuzzerSelector..."
-            & pwsh -NoProfile -File './.ai-stack/scripts/run-jvm-tests.ps1' -Project 'game' -Test $fuzzerSelector
-            if ($LASTEXITCODE -ne 0) {
-                throw "T4_GATE_EXPLOIT_FAILED: exploit-target JUnit tests failed with exit code $LASTEXITCODE"
+            if ($featureName -match '^[A-Za-z0-9][A-Za-z0-9_-]*$') {
+                $expArgs += @('-Feature', $featureName)
             }
+            $expArgs += @('-ContractPath', $resolvedContractPath)
+        }
+        Write-Host "[t4-zero-bug-gate] [5] 执行 exploit-gate: feature=$featureName..."
+        & pwsh @expArgs
+        if ($LASTEXITCODE -ne 0) {
+            throw "T4_GATE_EXPLOIT_FAILED: exploit-gate failed with exit code $LASTEXITCODE"
         }
     }
 

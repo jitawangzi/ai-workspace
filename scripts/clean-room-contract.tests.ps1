@@ -138,6 +138,42 @@ try {
     $missingGrillOut = (& pwsh -NoProfile -File $checkScript -ContractPath $validContract -RequireSpecGrill 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0 -and $missingGrillOut -match 'MISSING_SPEC_GRILL_METADATA') "Missing spec-grill block must fail under -RequireSpecGrill: $missingGrillOut"
 
+    # F-CTL-03 反例：minMutationScore 传 "NaN"/true 与 maxTimedOutRatio 传 true 必须硬拦截
+    $nanScoreFile = Join-Path $tempRoot 'nan_score_06.md'
+    [IO.File]::WriteAllText($nanScoreFile, ($s1ValidBody -replace '"minMutationScore":0\.85', '"minMutationScore":"NaN"'), [Text.UTF8Encoding]::new($false))
+    $nanScoreOut = (& pwsh -NoProfile -File $checkScript -ContractPath $nanScoreFile 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $nanScoreOut -match 'INVALID_MIN_MUTATION_SCORE') "String NaN minMutationScore must fail: $nanScoreOut"
+
+    $boolScoreFile = Join-Path $tempRoot 'bool_score_06.md'
+    [IO.File]::WriteAllText($boolScoreFile, ($s1ValidBody -replace '"minMutationScore":0\.85', '"minMutationScore":true'), [Text.UTF8Encoding]::new($false))
+    $boolScoreOut = (& pwsh -NoProfile -File $checkScript -ContractPath $boolScoreFile 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $boolScoreOut -match 'INVALID_MIN_MUTATION_SCORE') "Boolean minMutationScore must fail: $boolScoreOut"
+
+    $boolToFile = Join-Path $tempRoot 'bool_to_06.md'
+    [IO.File]::WriteAllText($boolToFile, ($s1ValidBody -replace '"enforceZeroCriticalSurvivors":true', '"enforceZeroCriticalSurvivors":true,"maxTimedOutRatio":true'), [Text.UTF8Encoding]::new($false))
+    $boolToOut = (& pwsh -NoProfile -File $checkScript -ContractPath $boolToFile 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $boolToOut -match 'INVALID_MAX_TIMED_OUT_RATIO') "Boolean maxTimedOutRatio must fail: $boolToOut"
+
+    # F-CTL-04 反例：STM-* 仅存在于代码块围栏内时必须硬拦截；且嵌套 4 反引号围栏不得反相吞掉后续真实内容
+    $fencedStmFile = Join-Path $tempRoot 'fenced_stm_06.md'
+    $fencedStmBody = ($s1ValidBody -replace '\| `STM-01`[^\r\n]+', "``````markdown`n| STM-01 | INIT | ShopBuy | gold>=100 | BOUGHT | 0 | BR-01 |`n``````")
+    [IO.File]::WriteAllText($fencedStmFile, $fencedStmBody, [Text.UTF8Encoding]::new($false))
+    $fencedStmOut = (& pwsh -NoProfile -File $checkScript -ContractPath $fencedStmFile -StrictStructuredTables 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $fencedStmOut -match 'MISSING_STATE_TRANSITION_MATRIX_ROW') "STM row inside fenced block must not satisfy contract: $fencedStmOut"
+
+    # F-CTL-05 反例：行内反引号 `Retry | Push` 不得导致列偏移绕过同步契约 TODO；粗体 **PFS-02** 必须受检
+    $pipeShiftFile = Join-Path $tempRoot 'pipe_shift_06.md'
+    $pipeShiftBody = ($s1ValidBody -replace '\| 快照回滚 \| `PlayerAllInfo全量 \+ 写协议Response回传` \|', '| 失败时 `Retry | Push` | TODO |')
+    [IO.File]::WriteAllText($pipeShiftFile, $pipeShiftBody, [Text.UTF8Encoding]::new($false))
+    $pipeShiftOut = (& pwsh -NoProfile -File $checkScript -ContractPath $pipeShiftFile -StrictStructuredTables -RequireClientSyncContract 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $pipeShiftOut -match 'INVALID_PFS_CLIENT_SYNC_CELL') "Inline backtick pipe must not shift column to bypass TODO sync cell: $pipeShiftOut"
+
+    $boldPfsFile = Join-Path $tempRoot 'bold_pfs_06.md'
+    $boldPfsBody = $s1ValidBody + "`n| **PFS-02** | CrossModule | 跨服 | 无 | 无 | 幂等 | TODO | CborSnappyUtil |"
+    [IO.File]::WriteAllText($boldPfsFile, $boldPfsBody, [Text.UTF8Encoding]::new($false))
+    $boldPfsOut = (& pwsh -NoProfile -File $checkScript -ContractPath $boldPfsFile -StrictStructuredTables -RequireClientSyncContract 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $boldPfsOut -match 'INVALID_PFS_CLIENT_SYNC_CELL') "Bold **PFS-02** row with TODO sync cell must fail: $boldPfsOut"
+
     # 校验 invoke-clean-room-sandbox.ps1 针对本平台特性 CleanRoomMutationPlatform 的真实物理隔离导出
     $sandboxDir = Join-Path $tempRoot 'sandbox-instance'
     $prepOut = (& pwsh -NoProfile -File $sandboxScript -Action Prepare -Feature 'CleanRoomMutationPlatform' -SandboxPath $sandboxDir -ProtoFilter @('ItemMsg.proto') -ConfigFilter @('ItemConfig.java') -StrictContract 2>&1) | Out-String

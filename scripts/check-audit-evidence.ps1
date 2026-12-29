@@ -5,25 +5,11 @@
 .DESCRIPTION
     核验三路正交窄域猎手（NUMERICAL_ASSET / CROSS_TABLE_LEGACY / ASYNC_VIEW_SYNC）产出的
     audit-evidence-card-*.json：
-    1. 强校验 JSON Schema、合法角色枚举、非空 checks[]（防敷衍 PASS）与合法 findings[]；
-    2. 逐条核验 file 路径在宿主源码根内物理存在（防路径穿越）、line 为有效非空非注释代码行、symbol 在目标源码中真实存在；
-    3. 核验 CONFIRMED_RED 项必须附具体非空 reproTest；
+    1. 强校验 JSON Schema、合法角色枚举、非空且无重复 checks[]（防敷衍 PASS）与合法 findings[]；
+    2. 逐条核验 file 路径在宿主源码根内物理存在（防路径穿越）、line 为真实非空非注释代码行（完整跟踪 Java /*...*/ 与 PowerShell 块/行注释状态）、symbol 为大小写敏感的合法代码标识符且真实存在于去注释后的源码中；
+    3. 核验 CONFIRMED_RED 项必须附具体非空 reproTest，findings 若声明 symbol 亦执行存在性校验；
     4. 支持 -RequireAllThreeRoles（强制三路正交角色齐备）、-RequireCrossModel（强制审计与编码模型异构）
        及 -RequireConfirmedRedForFix（阻止未跑出 RED 复现的 HIGH 级猜测项直接触发改码）。
-.PARAMETER Feature
-    目标功能名（默认扫描 .ai-specs/features/<Feature>/findings/audit-evidence-card-*.json）。
-.PARAMETER FindingsDir
-    显式指定 findings 目录路径（优先于 -Feature 与 AI_SOP_SPEC_DIR）。
-.PARAMETER CardPath
-    显式指定单个或多个证据卡 JSON 文件路径（最高优先级）。
-.PARAMETER SourceRoot
-    源码校验根目录（默认当前宿主工程根；单测可注入临时目录）。
-.PARAMETER RequireAllThreeRoles
-    强制同时存在且不重复覆盖 NUMERICAL_ASSET、CROSS_TABLE_LEGACY、ASYNC_VIEW_SYNC 三路证据卡。
-.PARAMETER RequireCrossModel
-    强制每张证据卡均声明非空且互不相同的 auditorModel 与 implementerModel。
-.PARAMETER RequireConfirmedRedForFix
-    强制要求全部 severity=HIGH 的 findings 均已为 CONFIRMED_RED（拦截未验证幻觉误报直接改生产源码）。
 #>
 [CmdletBinding()]
 param(
@@ -52,9 +38,150 @@ foreach ($r in @('NUMERICAL_ASSET', 'CROSS_TABLE_LEGACY', 'ASYNC_VIEW_SYNC')) {
     [void]$validRoles.Add($r)
 }
 
-$fileLinesCache = @{}
+$forbiddenBareKeywords = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+foreach ($kw in @(
+    'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'default', 'break', 'continue', 'return',
+    'try', 'catch', 'finally', 'throw', 'new', 'this', 'super', 'class', 'interface', 'enum', 'record',
+    'public', 'private', 'protected', 'static', 'final', 'void', 'int', 'long', 'boolean', 'double',
+    'float', 'byte', 'short', 'char', 'true', 'false', 'null', 'package', 'import', 'function', 'param'
+)) {
+    [void]$forbiddenBareKeywords.Add($kw)
+}
 
-function Get-ValidatedSourceLines([string]$RelFile, [string]$CardFile) {
+$sourceViewCache = @{}
+
+function Build-SourceCodeView([string]$FullPath) {
+    $rawLines = [IO.File]::ReadAllLines($FullPath, [Text.Encoding]::UTF8)
+    $ext = [IO.Path]::GetExtension($FullPath).ToLowerInvariant()
+    $isPowerShell = ($ext -in @('.ps1', '.psm1', '.psd1'))
+    $codeLines = New-Object string[] $rawLines.Length
+
+    $inBlockComment = $false
+    for ($row = 0; $row -lt $rawLines.Length; $row++) {
+        $line = $rawLines[$row]
+        $sb = [System.Text.StringBuilder]::new()
+        $inSingleQuote = $false
+        $inDoubleQuote = $false
+        $len = $line.Length
+        $i = 0
+
+        while ($i -lt $len) {
+            if ($inBlockComment) {
+                if ($isPowerShell) {
+                    if ($line[$i] -eq '#' -and ($i + 1) -lt $len -and $line[$i + 1] -eq '>') {
+                        $inBlockComment = $false
+                        $i += 2
+                        continue
+                    }
+                } else {
+                    if ($line[$i] -eq '*' -and ($i + 1) -lt $len -and $line[$i + 1] -eq '/') {
+                        $inBlockComment = $false
+                        $i += 2
+                        continue
+                    }
+                }
+                $i++
+                continue
+            }
+
+            $ch = $line[$i]
+            if ($inSingleQuote) {
+                [void]$sb.Append($ch)
+                if ($isPowerShell) {
+                    if ($ch -eq "'") {
+                        if (($i + 1) -lt $len -and $line[$i + 1] -eq "'") {
+                            [void]$sb.Append("'")
+                            $i += 2
+                            continue
+                        }
+                        $inSingleQuote = $false
+                    }
+                } else {
+                    if ($ch -eq '\' -and ($i + 1) -lt $len) {
+                        [void]$sb.Append($line[$i + 1])
+                        $i += 2
+                        continue
+                    }
+                    if ($ch -eq "'") {
+                        $inSingleQuote = $false
+                    }
+                }
+                $i++
+                continue
+            }
+
+            if ($inDoubleQuote) {
+                [void]$sb.Append($ch)
+                if ($isPowerShell) {
+                    if ($ch -eq '`' -and ($i + 1) -lt $len) {
+                        [void]$sb.Append($line[$i + 1])
+                        $i += 2
+                        continue
+                    }
+                    if ($ch -eq '"') {
+                        $inDoubleQuote = $false
+                    }
+                } else {
+                    if ($ch -eq '\' -and ($i + 1) -lt $len) {
+                        [void]$sb.Append($line[$i + 1])
+                        $i += 2
+                        continue
+                    }
+                    if ($ch -eq '"') {
+                        $inDoubleQuote = $false
+                    }
+                }
+                $i++
+                continue
+            }
+
+            if ($isPowerShell) {
+                if ($ch -eq '<' -and ($i + 1) -lt $len -and $line[$i + 1] -eq '#') {
+                    $inBlockComment = $true
+                    $i += 2
+                    continue
+                }
+                if ($ch -eq '#') {
+                    break
+                }
+            } else {
+                if ($ch -eq '/' -and ($i + 1) -lt $len -and $line[$i + 1] -eq '/') {
+                    break
+                }
+                if ($ch -eq '/' -and ($i + 1) -lt $len -and $line[$i + 1] -eq '*') {
+                    $inBlockComment = $true
+                    $i += 2
+                    continue
+                }
+            }
+
+            if ($ch -eq "'") {
+                $inSingleQuote = $true
+                [void]$sb.Append($ch)
+                $i++
+                continue
+            }
+            if ($ch -eq '"') {
+                $inDoubleQuote = $true
+                [void]$sb.Append($ch)
+                $i++
+                continue
+            }
+
+            [void]$sb.Append($ch)
+            $i++
+        }
+        $codeLines[$row] = $sb.ToString()
+    }
+
+    return [pscustomobject]@{
+        RawLines  = $rawLines
+        CodeLines = $codeLines
+        CodeText  = ($codeLines -join "`n")
+    }
+}
+
+function Get-ValidatedSourceView([string]$RelFile, [string]$CardFile) {
     if ([string]::IsNullOrWhiteSpace($RelFile) -or $RelFile -match 'TODO_AUDIT_') {
         throw "AUDIT_EVIDENCE_INVALID_FILE: Empty or placeholder file path '$RelFile' in $CardFile"
     }
@@ -68,38 +195,52 @@ function Get-ValidatedSourceLines([string]$RelFile, [string]$CardFile) {
     if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
         throw "AUDIT_EVIDENCE_FILE_NOT_FOUND: Source file '$RelFile' does not exist under '$effectiveSourceRoot' (card: $CardFile)"
     }
-    if (-not $fileLinesCache.ContainsKey($fullPath)) {
-        $fileLinesCache[$fullPath] = [IO.File]::ReadAllLines($fullPath, [Text.Encoding]::UTF8)
+    if (-not $sourceViewCache.ContainsKey($fullPath)) {
+        $sourceViewCache[$fullPath] = Build-SourceCodeView -FullPath $fullPath
     }
-    return ,$fileLinesCache[$fullPath]
+    return $sourceViewCache[$fullPath]
 }
 
-function Assert-RealCodeLine([string[]]$Lines, [object]$LineObj, [string]$RelFile, [string]$CardFile) {
+function Assert-RealCodeLine([psobject]$SourceView, [object]$LineObj, [string]$RelFile, [string]$CardFile) {
     if ($null -eq $LineObj -or (-not ($LineObj -is [int] -or $LineObj -is [long]))) {
         throw "AUDIT_EVIDENCE_INVALID_LINE: Line number must be a positive integer for '$RelFile' in $CardFile"
     }
-    $lineNum = [int]$LineObj
-    if ($lineNum -lt 1 -or $lineNum -gt $Lines.Length) {
-        throw "AUDIT_EVIDENCE_LINE_OUT_OF_RANGE: Line $lineNum is out of range (1..$($Lines.Length)) for '$RelFile' in $CardFile"
+    $lineLong = [long]$LineObj
+    $totalLines = [long]$SourceView.RawLines.Length
+    if ($lineLong -lt 1L -or $lineLong -gt $totalLines) {
+        throw "AUDIT_EVIDENCE_LINE_OUT_OF_RANGE: Line $lineLong is out of range (1..$totalLines) for '$RelFile' in $CardFile"
     }
-    $lineText = $Lines[$lineNum - 1].Trim()
-    if ([string]::IsNullOrWhiteSpace($lineText) -or
-        $lineText -match '^//' -or
-        $lineText -match '^/\*' -or
-        $lineText -match '^\*' -or
-        $lineText -match '^\*/$') {
-        throw "AUDIT_EVIDENCE_NON_CODE_LINE: Line $lineNum of '$RelFile' is blank or comment-only ('$lineText') in $CardFile"
+    $lineIdx = [int]($lineLong - 1L)
+    $codeOnly = $SourceView.CodeLines[$lineIdx].Trim()
+    if ([string]::IsNullOrWhiteSpace($codeOnly)) {
+        $rawSnippet = $SourceView.RawLines[$lineIdx].Trim()
+        throw "AUDIT_EVIDENCE_NON_CODE_LINE: Line $lineLong of '$RelFile' is blank or comment-only ('$rawSnippet') in $CardFile"
     }
 }
 
-function Assert-SymbolExistsInSource([string[]]$Lines, [string]$Symbol, [string]$RelFile, [string]$CardFile) {
+function Assert-SymbolExistsInSource([psobject]$SourceView, [string]$Symbol, [string]$RelFile, [string]$CardFile) {
     if ([string]::IsNullOrWhiteSpace($Symbol) -or $Symbol -match 'TODO_AUDIT_|^TODO$') {
         throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Empty or placeholder symbol '$Symbol' for '$RelFile' in $CardFile"
     }
-    $joined = $Lines -join "`n"
-    $pattern = '(?<![A-Za-z0-9_$])' + [regex]::Escape($Symbol.Trim()) + '(?![A-Za-z0-9_$])'
-    if ($joined -notmatch $pattern) {
-        throw "AUDIT_EVIDENCE_SYMBOL_NOT_FOUND: Symbol '$Symbol' not found in '$RelFile' (card: $CardFile)"
+    $trimmed = $Symbol.Trim()
+    # 允许 ClassName#methodName / methodName / PowerShell Verb-Noun 函数或变量标识符，禁止纯标点与裸关键字
+    if ($trimmed -notmatch '^[A-Za-z_$][A-Za-z0-9_$.#-]*$') {
+        throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Symbol '$trimmed' is not a valid code identifier for '$RelFile' in $CardFile"
+    }
+    $lookupToken = $trimmed
+    if ($trimmed.Contains('#')) {
+        $parts = $trimmed -split '#', 2
+        if ([string]::IsNullOrWhiteSpace($parts[0]) -or [string]::IsNullOrWhiteSpace($parts[1])) {
+            throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Malformed qualified symbol '$trimmed' for '$RelFile' in $CardFile"
+        }
+        $lookupToken = $parts[1]
+    }
+    if ($forbiddenBareKeywords.Contains($lookupToken)) {
+        throw "AUDIT_EVIDENCE_INVALID_SYMBOL: Bare language keyword '$lookupToken' cannot be used as an audit symbol in $CardFile"
+    }
+    $pattern = '(?<![A-Za-z0-9_$-])' + [regex]::Escape($lookupToken) + '(?![A-Za-z0-9_$-])'
+    if ($SourceView.CodeText -cnotmatch $pattern) {
+        throw "AUDIT_EVIDENCE_SYMBOL_NOT_FOUND: Symbol '$trimmed' (case-sensitive) not found in non-comment code of '$RelFile' (card: $CardFile)"
     }
 }
 
@@ -190,6 +331,7 @@ foreach ($cardFile in $cards) {
     if ($null -eq $parsed.PSObject.Properties['checks'] -or -not ($parsed.checks -is [array]) -or $parsed.checks.Count -eq 0) {
         throw "AUDIT_EVIDENCE_EMPTY_CHECKS: checks[] must be a non-empty array of verified code locations in $cardFile"
     }
+    $seenCheckKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($chk in $parsed.checks) {
         if ([string]::IsNullOrWhiteSpace([string]$chk.protocol) -or [string]$chk.protocol -match 'TODO_AUDIT_') {
             throw "AUDIT_EVIDENCE_INVALID_CHECK_PROTOCOL: check.protocol must be non-empty concrete protocol/entry name in $cardFile"
@@ -201,9 +343,13 @@ foreach ($cardFile in $cards) {
         if ($verdict -notin @('OK', 'RISK')) {
             throw "AUDIT_EVIDENCE_INVALID_VERDICT: check.verdict '$verdict' must be 'OK' or 'RISK' in $cardFile"
         }
-        $lines = Get-ValidatedSourceLines -RelFile ([string]$chk.file) -CardFile $cardFile
-        Assert-RealCodeLine -Lines $lines -LineObj $chk.line -RelFile ([string]$chk.file) -CardFile $cardFile
-        Assert-SymbolExistsInSource -Lines $lines -Symbol ([string]$chk.symbol) -RelFile ([string]$chk.file) -CardFile $cardFile
+        $chkKey = "{0}|{1}|{2}|{3}|{4}" -f ([string]$chk.protocol).Trim(), ([string]$chk.checkPoint).Trim(), ([string]$chk.file).Trim().Replace('\', '/'), [string]$chk.line, ([string]$chk.symbol).Trim()
+        if (-not $seenCheckKeys.Add($chkKey)) {
+            throw "AUDIT_EVIDENCE_DUPLICATE_CHECK: Duplicate check entry '$chkKey' in $cardFile"
+        }
+        $srcView = Get-ValidatedSourceView -RelFile ([string]$chk.file) -CardFile $cardFile
+        Assert-RealCodeLine -SourceView $srcView -LineObj $chk.line -RelFile ([string]$chk.file) -CardFile $cardFile
+        Assert-SymbolExistsInSource -SourceView $srcView -Symbol ([string]$chk.symbol) -RelFile ([string]$chk.file) -CardFile $cardFile
         $totalChecks++
     }
 
@@ -242,8 +388,11 @@ foreach ($cardFile in $cards) {
                 throw "AUDIT_EVIDENCE_UNPROVEN_HIGH_FINDING: HIGH finding '$fid' is still UNPROVEN_OBSERVATION; reproduce a real RED test before editing src/main ($cardFile)"
             }
         }
-        $fdLines = Get-ValidatedSourceLines -RelFile ([string]$fd.file) -CardFile $cardFile
-        Assert-RealCodeLine -Lines $fdLines -LineObj $fd.line -RelFile ([string]$fd.file) -CardFile $cardFile
+        $fdView = Get-ValidatedSourceView -RelFile ([string]$fd.file) -CardFile $cardFile
+        Assert-RealCodeLine -SourceView $fdView -LineObj $fd.line -RelFile ([string]$fd.file) -CardFile $cardFile
+        if ($null -ne $fd.PSObject.Properties['symbol'] -and -not [string]::IsNullOrWhiteSpace([string]$fd.symbol)) {
+            Assert-SymbolExistsInSource -SourceView $fdView -Symbol ([string]$fd.symbol) -RelFile ([string]$fd.file) -CardFile $cardFile
+        }
         $totalFindings++
     }
 }
