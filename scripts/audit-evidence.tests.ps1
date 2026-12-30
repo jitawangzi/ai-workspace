@@ -1,7 +1,8 @@
-﻿#requires -Version 7.0
-# 校验反证式审计证据卡门禁（check-audit-evidence.ps1）的正交三路角色、契约真源先读、真实行号/符号、异构模型与 RED 复现阻断正反例。
+#requires -Version 7.0
+# 校验宿主反证式审计证据卡薄垫片（check-audit-evidence.ps1 -> L1 底座）的正交三路角色、契约真源先读、防源码冒充、真实行号/符号、异构模型与 RED 复现阻断正反例。
 $ErrorActionPreference = 'Stop'
 $aiRoot = Split-Path -Parent $PSScriptRoot
+$hostRoot = Split-Path -Parent $aiRoot
 
 function Assert-Check([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }
@@ -9,6 +10,7 @@ function Assert-Check([bool]$Condition, [string]$Message) {
 
 $checkScript = Join-Path $PSScriptRoot 'check-audit-evidence.ps1'
 $templatePath = Join-Path $aiRoot 'templates/audit-evidence-card.template.json'
+$l1SchemaPath = Join-Path $hostRoot '.ai-sop/schemas/audit-evidence-card.schema.json'
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('audit-evidence-test-' + [guid]::NewGuid().ToString('N'))
 
 try {
@@ -48,11 +50,15 @@ try {
     )
     [IO.File]::WriteAllLines($sampleFull, $javaLines, [Text.UTF8Encoding]::new($false))
 
+    $otherJavaRel = 'game/src/main/java/cn/game/demo/OtherImpl.java'
+    $otherJavaFull = Join-Path $srcRoot $otherJavaRel
+    [IO.File]::WriteAllLines($otherJavaFull, @('public class OtherImpl {}'), [Text.UTF8Encoding]::new($false))
+
     # 1. 反例：未填充模板（含 TODO_AUDIT_）必须失败
     $tplOut = (& pwsh -NoProfile -File $checkScript -CardPath $templatePath -SourceRoot $srcRoot 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0) "Unfilled audit-evidence-card template must fail: $tplOut"
 
-    # 2. 正例：三路正交猎手完整证据卡 + 契约真源先读 + 异构模型 + 真实行号/符号 + CONFIRMED_RED 全绿通过
+    # 2. 正例：三路正交猎手完整证据卡 + 契约真源先读 + 异构模型 + 真实行号/符号 + CONFIRMED_RED 全绿通过（含真 Schema 校验）
     $findingsDir = Join-Path $tempRoot 'findings'
     New-Item -ItemType Directory -Path $findingsDir -Force | Out-Null
 
@@ -143,9 +149,18 @@ try {
     $pNum = Join-Path $findingsDir 'audit-evidence-card-numerical-asset.json'
     $pCross = Join-Path $findingsDir 'audit-evidence-card-cross-table-legacy.json'
     $pAsync = Join-Path $findingsDir 'audit-evidence-card-async-view-sync.json'
-    [IO.File]::WriteAllText($pNum, ($cardNum | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
-    [IO.File]::WriteAllText($pCross, ($cardCross | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
-    [IO.File]::WriteAllText($pAsync, ($cardAsync | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $jNum = $cardNum | ConvertTo-Json -Depth 6
+    $jCross = $cardCross | ConvertTo-Json -Depth 6
+    $jAsync = $cardAsync | ConvertTo-Json -Depth 6
+    [IO.File]::WriteAllText($pNum, $jNum, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($pCross, $jCross, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($pAsync, $jAsync, [Text.UTF8Encoding]::new($false))
+
+    if (Test-Path -LiteralPath $l1SchemaPath -PathType Leaf) {
+        Assert-Check (Test-Json -Json $jNum -SchemaFile $l1SchemaPath -ErrorAction SilentlyContinue) 'cardNum must pass L1 JSON Schema'
+        Assert-Check (Test-Json -Json $jCross -SchemaFile $l1SchemaPath -ErrorAction SilentlyContinue) 'cardCross must pass L1 JSON Schema'
+        Assert-Check (Test-Json -Json $jAsync -SchemaFile $l1SchemaPath -ErrorAction SilentlyContinue) 'cardAsync must pass L1 JSON Schema'
+    }
 
     $passOut = (& pwsh -NoProfile -File $checkScript -FindingsDir $findingsDir -SourceRoot $srcRoot -RequireAllThreeRoles -RequireContractSources -RequireCrossModel -RequireConfirmedRedForFix 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -eq 0 -and $passOut -match 'AUDIT_EVIDENCE_CHECK_PASS: cards=3.*checks=3.*confirmedRed=1 unprovenHigh=0') "Valid 3-role cross-model cards should pass: $passOut"
@@ -304,7 +319,7 @@ try {
     $bfsOut = (& pwsh -NoProfile -File $checkScript -CardPath $badFindingSymCard -SourceRoot $srcRoot 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0 -and $bfsOut -match 'AUDIT_EVIDENCE_SYMBOL_NOT_FOUND') "Fabricated finding.symbol must fail: $bfsOut"
 
-    # 14. Contract-Before-Code 反例：缺失 contractSourcesRead、仅写 spec:none、伪造不存在的 .proto、CONFIRMED_RED 缺 basis 均须拦截
+    # 14. Contract-Before-Code 反例：缺失 contractSourcesRead、仅写 spec:none、伪造不存在 .proto、纯 Java 实现冒充契约、重复契约与默认 CONFIRMED_RED 缺 basis
     $noContractCard = Join-Path $tempRoot 'no-contract-sources.json'
     $ncSrcObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
     $ncSrcObj.PSObject.Properties.Remove('contractSourcesRead')
@@ -326,12 +341,26 @@ try {
     $gpOut = (& pwsh -NoProfile -File $checkScript -CardPath $ghostProtoCard -SourceRoot $srcRoot 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0 -and $gpOut -match 'AUDIT_EVIDENCE_CONTRACT_SOURCE_NOT_FOUND') "Non-existent proto path in contractSourcesRead must fail: $gpOut"
 
+    $implAsContractCard = Join-Path $tempRoot 'impl-as-contract.json'
+    $iacObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $iacObj.contractSourcesRead = @($otherJavaRel)
+    [IO.File]::WriteAllText($implAsContractCard, ($iacObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $iacOut = (& pwsh -NoProfile -File $checkScript -CardPath $implAsContractCard -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $iacOut -match 'AUDIT_EVIDENCE_CONTRACT_SOURCE_FORBIDDEN') "Pure src/main/java implementation file posing as contract must fail: $iacOut"
+
+    $dupProtoCard = Join-Path $tempRoot 'dup-proto.json'
+    $dpObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $dpObj.contractSourcesRead = @($protoRel, $protoRel)
+    [IO.File]::WriteAllText($dupProtoCard, ($dpObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $dpOut = (& pwsh -NoProfile -File $checkScript -CardPath $dupProtoCard -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $dpOut -match 'AUDIT_EVIDENCE_DUPLICATE_CONTRACT_SOURCE') "Duplicate contractSourcesRead must fail: $dpOut"
+
     $noBasisCard = Join-Path $tempRoot 'no-basis.json'
     $nbObj = $cardNum | ConvertTo-Json -Depth 6 | ConvertFrom-Json
     $nbObj.findings[0].PSObject.Properties.Remove('basis')
     [IO.File]::WriteAllText($noBasisCard, ($nbObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
-    $nbOut = (& pwsh -NoProfile -File $checkScript -CardPath $noBasisCard -SourceRoot $srcRoot -RequireContractSources -RequireConfirmedRedForFix 2>&1) | Out-String
-    Assert-Check ($LASTEXITCODE -ne 0 -and $nbOut -match 'AUDIT_EVIDENCE_MISSING_FINDING_BASIS') "CONFIRMED_RED without basis must fail under -RequireContractSources -RequireConfirmedRedForFix: $nbOut"
+    $nbOut = (& pwsh -NoProfile -File $checkScript -CardPath $noBasisCard -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $nbOut -match 'AUDIT_EVIDENCE_MISSING_FINDING_BASIS') "CONFIRMED_RED without basis must always fail: $nbOut"
 
     Write-Output 'AUDIT_EVIDENCE_TESTS_PASS: checks=14'
 } finally {

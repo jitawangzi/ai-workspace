@@ -41,7 +41,7 @@ pwsh -NoProfile -File ./.ai-workspace/scripts/invoke-clean-room-sandbox.ps1 -Act
 
 > **双盲铁律（Clean-Room Blindness Red Line）**：
 > - 若通过独立只读/生成子 Agent 编写测试，Prompt 中**仅允许向其传入 `<SandboxPath>` 路径**，严禁读取宿主工作区 `game/src/main/java`、`core/src/main/java`、`login/src/main/java` 下的被测业务实现类！
-> - 若在同一主会话内分阶段执行，在编写 `<SandboxPath>/output/` 下的测试源码期间，**严禁翻看被测 `*Handler.java`/`*Module.java`/`*Helper.java` 源码实现**，所有业务预期 100% 源自三张契约表：
+> - 若在同一主会话内分阶段执行，在编写 `<SandboxPath>/output/` 下的测试源码期间，**严禁翻看被测 `*Handler.java`/`*Module.java`/`*Helper.java` 源码实现**，所有业务预期 100% 源自三张契约表与 `.proto` 完整消息/字段注释（必读全部 `.proto` 字段注释，含特殊哨兵值语义与客户端同步分工）：
 >   1. 逐行映射 **表 1 `STM-*`（状态机转换矩阵）**：每一条正向迁移与每一条 `ErrorMsgEnum` 反例拦截均必须拥有独立测试方法或 `executeContractCase`；
 >   2. 逐条锚定 **表 2 `INV-*`（全局守恒不变量）**：每次成功写操作后必须显式断言**资源消耗负向净额**、**奖励产出正向净额**与**计数边界上限**（严禁只测 `errorCode == 0`）；
 >   3. 逐项兑现 **表 3 `PFS-*`（持久化与故障恢复语义）**：覆盖“不调查询直接调写接口跨周期自愈”以及 `CborSnappyUtil.decompress` / `flushAndColdReload` 冷读等价断言。

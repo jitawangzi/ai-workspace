@@ -323,7 +323,8 @@
         "-NoProfile",
         "-File",
         "./.ai-workspace/scripts/check-audit-evidence.ps1",
-        "-RequireAllThreeRoles"
+        "-RequireAllThreeRoles",
+        "-RequireContractSources"
       ],
       "timeoutSeconds": 120
     },

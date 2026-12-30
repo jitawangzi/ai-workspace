@@ -19,7 +19,7 @@
 
 ## 一、 人工把关核心：可执行结构化契约三表（Executable Contract Tables）
 
-> **双盲净室生成约定**：测试生成 Agent 在物理净室中**无法读取 `src/main/java` 业务实现源码**，将严格依据以下三张表 + `.proto` + 配表定义编写断言并接受字节码变异反证（`mutation-gate`）检验。
+> **双盲净室生成约定**：测试生成 Agent 在物理净室中**无法读取 `src/main/java` 业务实现源码**，将严格依据以下三张表 + `.proto`（含全部消息/字段注释）+ 配表定义编写断言并接受字节码变异反证（`mutation-gate`）检验。
 
 ### 表 1：状态机转换矩阵（State Transition Matrix, `STM-*`）
 
@@ -50,7 +50,7 @@
 
 1. **既有能力复用表**：`TODO_CONTRACT_列出复用的 Handler/Module/Helper/Condition/Event/ConfigManager`
 2. **受影响文件清单**：`TODO_CONTRACT_列出新增或修改的具体路径`
-3. **对外协议字段设计核对表**（对照 `.ai-workspace/context/proto-rules.md`）：`TODO_CONTRACT_若无协议变更写明无新增/无修改`
+3. **对外协议字段设计核对表**（对照 `.ai-workspace/context/proto-rules.md`；凡含特殊哨兵值如 `""`/`0`/`-1` 表示全部/默认，或存在非标准客户端同步分工如前端读表自算不推 `*Push`，须在此列明并同步写入对应 `.proto` 字段注释）：`TODO_CONTRACT_若无协议变更写明无新增/无修改`
 
 ---
 
