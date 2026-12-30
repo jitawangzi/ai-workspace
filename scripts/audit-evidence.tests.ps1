@@ -156,11 +156,11 @@ try {
     [IO.File]::WriteAllText($pCross, $jCross, [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText($pAsync, $jAsync, [Text.UTF8Encoding]::new($false))
 
-    if (Test-Path -LiteralPath $l1SchemaPath -PathType Leaf) {
-        Assert-Check (Test-Json -Json $jNum -SchemaFile $l1SchemaPath -ErrorAction SilentlyContinue) 'cardNum must pass L1 JSON Schema'
-        Assert-Check (Test-Json -Json $jCross -SchemaFile $l1SchemaPath -ErrorAction SilentlyContinue) 'cardCross must pass L1 JSON Schema'
-        Assert-Check (Test-Json -Json $jAsync -SchemaFile $l1SchemaPath -ErrorAction SilentlyContinue) 'cardAsync must pass L1 JSON Schema'
-    }
+    Assert-Check (Test-Path -LiteralPath $l1SchemaPath -PathType Leaf) "Missing L1 JSON Schema at '$l1SchemaPath'"
+    Assert-Check (Test-Json -Json ([IO.File]::ReadAllText($templatePath, [Text.Encoding]::UTF8)) -SchemaFile $l1SchemaPath -ErrorAction SilentlyContinue) 'audit-evidence-card.template.json must conform to L1 JSON Schema'
+    Assert-Check (Test-Json -Json $jNum -SchemaFile $l1SchemaPath -ErrorAction SilentlyContinue) 'cardNum must pass L1 JSON Schema'
+    Assert-Check (Test-Json -Json $jCross -SchemaFile $l1SchemaPath -ErrorAction SilentlyContinue) 'cardCross must pass L1 JSON Schema'
+    Assert-Check (Test-Json -Json $jAsync -SchemaFile $l1SchemaPath -ErrorAction SilentlyContinue) 'cardAsync must pass L1 JSON Schema'
 
     $passOut = (& pwsh -NoProfile -File $checkScript -FindingsDir $findingsDir -SourceRoot $srcRoot -RequireAllThreeRoles -RequireContractSources -RequireCrossModel -RequireConfirmedRedForFix 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -eq 0 -and $passOut -match 'AUDIT_EVIDENCE_CHECK_PASS: cards=3.*checks=3.*confirmedRed=1 unprovenHigh=0') "Valid 3-role cross-model cards should pass: $passOut"
@@ -362,7 +362,14 @@ try {
     $nbOut = (& pwsh -NoProfile -File $checkScript -CardPath $noBasisCard -SourceRoot $srcRoot 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0 -and $nbOut -match 'AUDIT_EVIDENCE_MISSING_FINDING_BASIS') "CONFIRMED_RED without basis must always fail: $nbOut"
 
-    Write-Output 'AUDIT_EVIDENCE_TESTS_PASS: checks=14'
+    $implSlashDotCard = Join-Path $tempRoot 'impl-slash-dot.json'
+    $isdObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $isdObj.contractSourcesRead = @('game/src/main/./java/cn/game/demo/OtherImpl.java')
+    [IO.File]::WriteAllText($implSlashDotCard, ($isdObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $isdOut = (& pwsh -NoProfile -File $checkScript -CardPath $implSlashDotCard -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $isdOut -match 'AUDIT_EVIDENCE_CONTRACT_SOURCE_FORBIDDEN') "/./ bypass on src/main/java must be blocked by L3 shim: $isdOut"
+
+    Write-Output 'AUDIT_EVIDENCE_TESTS_PASS: checks=15'
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
