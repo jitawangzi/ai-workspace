@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 # 用隔离 Git 仓库和真实 Java 类加载验证同步脚本及客户端 classpath，不启动游戏服务。
 $ErrorActionPreference='Stop'
 $hostRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -89,6 +89,9 @@ try {
 
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'exploit-gate.tests.ps1')
     Assert ($LASTEXITCODE -eq 0) 'exploit-gate regression tests failed'
+
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 't2-cage-ratchet.tests.ps1')
+    Assert ($LASTEXITCODE -eq 0) 't2-cage-ratchet regression tests failed'
 
     # 校验无参 live-acceptance 脚本在缺失/非法 acceptance-target 时严格 fail-closed
     $liveScript = Join-Path $PSScriptRoot 'run-live-module-acceptance.ps1'

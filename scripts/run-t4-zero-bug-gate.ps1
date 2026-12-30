@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.0
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     SOP T4 引擎级动态分级零缺陷聚合门禁（t4-zero-bug-gate）。
@@ -17,6 +17,7 @@ param(
     [string]$ContractPath = '',
     [switch]$RequireSpecGrill,
     [switch]$RequireCleanRoom,
+    [switch]$RequireExploitForWrite,
     [switch]$RequireQuintCli,
     [switch]$SkipCompile,
     [switch]$PlanOnly,
@@ -167,6 +168,7 @@ $pbtTarget = Try-ParseSingleLineTarget -StrippedContent $stripped -TagName 'pbt-
 $dstTarget = Try-ParseSingleLineTarget -StrippedContent $stripped -TagName 'dst-target'
 $quintSpec = Try-ParseSingleLineTarget -StrippedContent $stripped -TagName 'quint-spec'
 $exploitTarget = Try-ParseSingleLineTarget -StrippedContent $stripped -TagName 'exploit-target'
+$exploitExempt = Try-ParseSingleLineTarget -StrippedContent $stripped -TagName 'exploit-exempt'
 $specGrill = Try-ParseSingleLineTarget -StrippedContent $stripped -TagName 'spec-grill'
 
 # 2. T4 强制声明 mutation-target 且高危变异零存活
@@ -203,6 +205,22 @@ if ($requiresDstOrQuint -and ($null -eq $dstTarget) -and ($null -eq $quintSpec))
     throw "T4_GATE_DST_TARGET_REQUIRED_FOR_ASYNC_OR_CROSS: 检测到 PFS-* 涉及跨服/异步锁/超时恢复特征，必须声明 <!-- dst-target: {...} --> 或 <!-- quint-spec: {...} --> ($resolvedContractPath)"
 }
 
+$hasValidExploitExempt = $false
+if ($null -ne $exploitExempt) {
+    $exemptReason = if ($null -ne $exploitExempt.PSObject.Properties['reason'] -and ($exploitExempt.reason -is [string])) { $exploitExempt.reason.Trim() } else { '' }
+    if ($exemptReason.Length -lt 10 -or $exemptReason -match 'TODO_CONTRACT_') {
+        throw "T4_GATE_INVALID_EXPLOIT_EXEMPT_REASON: exploit-exempt.reason 必须提供不少于 10 个有效字符的具体纯只读/底座无写协议理由 ($resolvedContractPath)"
+    }
+    $hasValidExploitExempt = $true
+}
+$requiresExploitTarget = ($stmRows.Count -ge 1) -and (-not $hasValidExploitExempt) -and (
+    ($stmText -match '(Request|购买|领奖|领取|扣费|扣除|消耗|发奖|奖励|合成|分解|穿戴|升级|强化|抽奖|招募|刷新|捐献|申请|删除|修改|设置|兑换|出售|使用|写入|提交|Buy|Claim|Receive|Draw|Upgrade|Use|Sell|Donate|Update|Set|Create|Delete)') -or
+    ($pfsText -match '(写协议|写入口|写前|定时快照|独立表|DbEntity|DAO|落库|保存)')
+)
+if ($RequireExploitForWrite.IsPresent -and $requiresExploitTarget -and ($null -eq $exploitTarget)) {
+    throw "T4_GATE_EXPLOIT_TARGET_REQUIRED_FOR_WRITE_CONTRACT: 检测到写协议/资产状态变更契约特征，T4 门禁强制要求声明 <!-- exploit-target: {...} --> 接入 EXP-01..EXP-08 红队对抗（纯只读/无客户端写协议底座可声明具名 <!-- exploit-exempt: {`"reason`":`"...`"} -->） ($resolvedContractPath)"
+}
+
 # 4. 生成有序门禁执行计划
 $plannedGates = [System.Collections.Generic.List[string]]::new()
 $plannedGates.Add('arch-guard')
@@ -225,9 +243,10 @@ $planSummary = [ordered]@{
     specGrillPresent    = ($null -ne $specGrill)
     stmRowCount         = $stmRows.Count
     pfsRowCount         = $pfsRows.Count
-    requiresStatefulPbt = $requiresStatefulPbt
-    requiresDstOrQuint  = $requiresDstOrQuint
-    plannedGates        = @($plannedGates.ToArray())
+    requiresStatefulPbt   = $requiresStatefulPbt
+    requiresDstOrQuint    = $requiresDstOrQuint
+    requiresExploitTarget = $requiresExploitTarget
+    plannedGates          = @($plannedGates.ToArray())
 }
 
 if ($PlanOnly.IsPresent) {

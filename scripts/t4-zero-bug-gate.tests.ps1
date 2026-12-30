@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 # 校验 T4 动态分级零缺陷聚合门禁（run-t4-zero-bug-gate.ps1）的契约特征强绑、Fail-Closed 拦截与模拟全链执行正反例。
 $ErrorActionPreference = 'Stop'
 $aiRoot = Split-Path -Parent $PSScriptRoot
@@ -269,7 +269,30 @@ int a = 1;
     $badMutOut = (& pwsh -NoProfile -File $mutScript -Feature '../escape' -SkipCompile 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0 -and $badMutOut -match 'INVALID_MUTATION_FEATURE_NAME') "run-mutation-gate.ps1 must reject path-traversal -Feature: $badMutOut"
 
-    Write-Output 'T4_ZERO_BUG_GATE_TESTS_PASS: checks=16'
+    # 17. 反例：开启 -RequireExploitForWrite 时，写协议契约漏声明 exploit-target 必须硬拦截
+    $noExpWriteOut = (& pwsh -NoProfile -File $gateScript -ContractPath $simpleContract -RequireExploitForWrite -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $noExpWriteOut -match 'T4_GATE_EXPLOIT_TARGET_REQUIRED_FOR_WRITE_CONTRACT') "Write contract without exploit-target must fail under -RequireExploitForWrite: $noExpWriteOut"
+
+    # 18. 反例与正例：exploit-exempt 理由过短必须拦截；具名合法只读理由放行
+    $weakExemptFile = Join-Path $tempRoot 'weak_exempt_06.md'
+    [IO.File]::WriteAllText($weakExemptFile, ("<!-- exploit-exempt: {`"reason`":`"short`"} -->`n" + $simpleBody), [Text.UTF8Encoding]::new($false))
+    $weakExemptOut = (& pwsh -NoProfile -File $gateScript -ContractPath $weakExemptFile -RequireExploitForWrite -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $weakExemptOut -match 'T4_GATE_INVALID_EXPLOIT_EXEMPT_REASON') "Short exploit-exempt reason must fail: $weakExemptOut"
+
+    $validExemptFile = Join-Path $tempRoot 'valid_exempt_06.md'
+    [IO.File]::WriteAllText($validExemptFile, ("<!-- exploit-exempt: {`"reason`":`"纯底层架构监控只读展示，不暴露任何客户端写协议与资产变更入口`"} -->`n" + $simpleBody), [Text.UTF8Encoding]::new($false))
+    $validExemptOut = (& pwsh -NoProfile -File $gateScript -ContractPath $validExemptFile -RequireExploitForWrite -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $validExemptOut -match 'T4_ZERO_BUG_GATE_PLAN_READY') "Valid exploit-exempt reason should pass: $validExemptOut"
+
+    # 19. 宿主 verification-commands.json 默认硬开关焊死校验
+    $vcJson = Get-Content -LiteralPath (Join-Path $aiRoot 'context/verification-commands.json') -Raw | ConvertFrom-Json
+    Assert-Check ($vcJson.tierGates.T4.requiredBatches -contains 'audit-evidence-check') 'tierGates.T4.requiredBatches must bind audit-evidence-check'
+    $t4DefaultArgs = ($vcJson.commands.'t4-zero-bug-gate'.arguments -join ' ')
+    Assert-Check ($t4DefaultArgs -match '-RequireSpecGrill' -and $t4DefaultArgs -match '-RequireCleanRoom' -and $t4DefaultArgs -match '-RequireExploitForWrite') "t4-zero-bug-gate profile must hard-enable switches: $t4DefaultArgs"
+    $auditDefaultArgs = ($vcJson.commands.'audit-evidence-check'.arguments -join ' ')
+    Assert-Check ($auditDefaultArgs -match '-RequireConfirmedRedForFix') "audit-evidence-check must enforce -RequireConfirmedRedForFix: $auditDefaultArgs"
+
+    Write-Output 'T4_ZERO_BUG_GATE_TESTS_PASS: checks=19'
 } finally {
     $env:AI_SOP_SPEC_DIR = $savedSpecDir
     if (Test-Path -LiteralPath $tempRoot) {

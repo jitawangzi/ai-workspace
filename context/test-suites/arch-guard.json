@@ -17,5 +17,8 @@
   "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testColdReloadDroppedFieldDetectedAsViewBVsCMismatch",
   "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testShopModuleInvariantViolationsCaughtAtAllThreeTriggers",
   "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testProductionAndPressureShortCircuitAndHostFailClosed",
-  "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testSpiAndViewPackageZeroBusinessCoupling"
+  "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testSpiAndViewPackageZeroBusinessCoupling",
+  "cn.game.games.core.guard.arch.ArchitectureGuardSuiteTest#testBaselineMonotonicTightenRemovesZeroLowersPartialAndBlocksExpansion",
+  "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testFailedRequestPartialDebitPartialMutationAndIdempotentResetBaseline",
+  "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testViewFieldLivenessBlocksDeadZeroFieldsAcrossRecordAndProtobuf"
 ]

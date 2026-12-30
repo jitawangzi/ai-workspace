@@ -11,6 +11,7 @@
       "requiredBatches": [
         "gm-panel-check",
         "t4-zero-bug-gate",
+        "audit-evidence-check",
         "live-acceptance"
       ]
     }
@@ -311,9 +312,23 @@
       "arguments": [
         "-NoProfile",
         "-File",
-        "./.ai-workspace/scripts/run-t4-zero-bug-gate.ps1"
+        "./.ai-workspace/scripts/run-t4-zero-bug-gate.ps1",
+        "-RequireSpecGrill",
+        "-RequireCleanRoom",
+        "-RequireExploitForWrite"
       ],
       "timeoutSeconds": 3600
+    },
+    "t2-cage-ratchet": {
+      "kind": "test",
+      "batch": "t2-cage-ratchet",
+      "executable": "pwsh",
+      "arguments": [
+        "-NoProfile",
+        "-File",
+        "./.ai-workspace/scripts/run-t2-cage-ratchet.ps1"
+      ],
+      "timeoutSeconds": 1800
     },
     "audit-evidence-check": {
       "kind": "test",
@@ -324,7 +339,8 @@
         "-File",
         "./.ai-workspace/scripts/check-audit-evidence.ps1",
         "-RequireAllThreeRoles",
-        "-RequireContractSources"
+        "-RequireContractSources",
+        "-RequireConfirmedRedForFix"
       ],
       "timeoutSeconds": 120
     },

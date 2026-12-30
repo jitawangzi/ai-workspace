@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-25 expiresAt:2027-06 anchors:pom.xml,gm-console/panels/shop.html,game/src/main/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptanceEngine.java,game/src/test/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptancePlatformTest.java -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-30 expiresAt:2027-06 anchors:pom.xml,gm-console/panels/shop.html,game/src/main/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptanceEngine.java,game/src/test/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptancePlatformTest.java -->
 # 项目工具与仓库边界
 
 > 底层测试夹具、打包/增量复审导出参数、失败现场清理及历史性能测量细节已拆分至按需文档 [tooling-reference.md](tooling-reference.md)。
@@ -41,8 +41,9 @@ mvn -B '-DskipTests' test-compile
 | `sop-tests` | test | 自动发现引擎全部测试套件（混合 VCS 回归需 `svn`/`svnadmin`） |
 | `module-acceptance-platform` | test | 进程内模块双轨验收引擎（`CONTRACT` + `MATRIX_SCAN`）与已注册模块套件回归 |
 | `gm-panel-check` | test | 静态校验 `gm-console/panels/*.html` 文件名、元数据与分类白名单、业务页四段式结构、`@gm-panel-coverage` 声明与实现交叉核验（`-StrictCoverage`）、JS 语法与三主题色值 |
-| `t4-zero-bug-gate` | test | T4 引擎级动态分级零缺陷聚合门禁：校验 `06_design_contract.md` 三表与客户端同步契约列、必跑 `arch-guard` 与 `mutation-gate`（强制高危变异 `0` 存活），并按契约特征自动强绑 `stateful-pbt`、`dst-gate`/`quint-spec` 与可选 `exploit-target` |
-| `audit-evidence-check` | test | 反证式审计证据卡门禁：核验三路正交窄域猎手（`NUMERICAL_ASSET`/`CROSS_TABLE_LEGACY`/`ASYNC_VIEW_SYNC`）证据卡中的契约/协议真源先读路径（`-RequireContractSources`，禁纯实现源码冒充）、源码路径、非注释真实行号、符号存在性、可选异构模型及 `CONFIRMED_RED` 权威依据 `basis` 与 `reproTest` 复现要求 |
+| `t4-zero-bug-gate` | test | T4 引擎级动态分级零缺陷聚合门禁：默认强制开启 `-RequireSpecGrill`、`-RequireCleanRoom` 与 `-RequireExploitForWrite`，校验 `06_design_contract.md` 三表与客户端同步契约列、必跑 `arch-guard` 与净室 `mutation-gate`（强制高危变异 `0` 存活），并按契约特征自动强绑 `stateful-pbt`、`dst-gate`/`quint-spec` 与写协议 `exploit-target`（纯只读/底座可声明具名 `exploit-exempt`） |
+| `t2-cage-ratchet` | test | T2/T1 存量质量铁笼防退化棘轮与回归测试防篡改门禁：默认锁定既有 `*QualityCageTest`/`*Exploit*Test` 已有断言与已签字 `06_design_contract.md` 防篡改/防 `@Disabled` 洗绿（允许纯增量追加新 `@Test`），并自动识别触达的已入笼业务模块与 `mutation-target` 定向回归 |
+| `audit-evidence-check` | test | 反证式审计证据卡门禁（已纳入 T4 `requiredBatches`）：默认开启 `-RequireAllThreeRoles`、`-RequireContractSources` 与 `-RequireConfirmedRedForFix`，核验三路正交窄域猎手（`NUMERICAL_ASSET`/`CROSS_TABLE_LEGACY`/`ASYNC_VIEW_SYNC`）证据卡契约先读路径、非注释真实行号、符号存在性与 `CONFIRMED_RED` 反证依据（支持可选 `-RequireCrossModel`） |
 | `exploit-gate` | test | 红队对抗与八大外挂攻击向量（`EXP-01`～`EXP-08`）门禁：运行 `ExploitRedTeamPlatformTest` 靶场或按 `06_design_contract.md` 的 `exploit-target` 驱动业务红队回归（支持 `-Feature` / `-Vectors` / `-Seed`） |
 | `live-acceptance` | test | 无参触发 `run-live-module-acceptance.ps1`，默认从 `$env:AI_SOP_SPEC_DIR/06_design_contract.md` 的 `<!-- acceptance-target: {...} -->` 声明块解析目标模块/面板/拓扑并执行真服双轨验收（显式传 `-ModuleId` 优先级最高） |
 | `arch-guard` | test | 先全量编译再跑 JDK 25 字节码静态门禁与运行时架构守卫套件（附 [目标清单](test-suites/arch-guard.json)） |
