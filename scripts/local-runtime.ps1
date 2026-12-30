@@ -39,7 +39,7 @@ function RuntimeArgs($Settings,[string]$App) {
     return @("-Dapp.id=$appId",'-Denv=dev',"-Dapollo.cluster=$($Settings.apolloCluster)","-Dapollo.configService=$($Settings.apolloUri)",
         "-Dapollo.cacheDir=$(Join-Path $Snapshot 'apollo-cache')","-DSEVER_PATH=$(Join-Path $Snapshot ('work/'+$App))",'-DdefaultNetworkIp=127.0.0.1','-Dserver.run.mode=test',
         "-Dworkspace=$hostRoot","-Dmetafolder=$(Join-Path (Split-Path -Parent $hostRoot) 'configs/Server')",
-        '-Dfile.encoding=UTF-8','--add-opens=java.base/java.lang=ALL-UNNAMED','--add-opens=java.base/java.util=ALL-UNNAMED',
+        '-Dfile.encoding=UTF-8','--enable-native-access=ALL-UNNAMED','--add-opens=java.base/java.lang=ALL-UNNAMED','--add-opens=java.base/java.util=ALL-UNNAMED',
         '-Dio.netty.tryReflectionSetAccessible=true','-Dzookeeper.clientCnxnSocket=org.apache.zookeeper.ClientCnxnSocketNetty',
         '-Druntime.config.freeze=true',"-Druntime.launchId=$($Settings.runId)","-Dgame.runtimeIdentity.root=$(Join-Path $Snapshot 'artifacts')",'-cp',$classpath)
 }
@@ -72,7 +72,7 @@ function MatchesLaunch([string]$CommandLine,[string]$RunId,[string]$Main) {
         $token=$tokens[$i]
         if($token -in @('-cp','-classpath','--class-path')){$i++;continue}
         if($token.StartsWith('-Druntime.launchId=')){$launches+=,$token;continue}
-        if($token.StartsWith('-D') -or $token.StartsWith('-X') -or $token.StartsWith('--add-opens=')){continue}
+        if($token.StartsWith('-D') -or $token.StartsWith('-X') -or $token.StartsWith('--add-opens=') -or $token.StartsWith('--enable-native-access=')){continue}
         # 首个非支持JVM选项必须是实际主类；后面的业务参数不参与身份。
         return $token -ceq $Main -and $launches.Count -eq 1 -and $launches[0] -ceq ('-Druntime.launchId='+$RunId)
     }
