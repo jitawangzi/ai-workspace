@@ -20,5 +20,10 @@
   "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testSpiAndViewPackageZeroBusinessCoupling",
   "cn.game.games.core.guard.arch.ArchitectureGuardSuiteTest#testBaselineMonotonicTightenRemovesZeroLowersPartialAndBlocksExpansion",
   "cn.game.games.core.guard.RuntimeArchitectureGuardTest#testFailedRequestPartialDebitPartialMutationAndIdempotentResetBaseline",
-  "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testViewFieldLivenessBlocksDeadZeroFieldsAcrossRecordAndProtobuf"
+  "cn.game.games.core.guard.view.ClientViewOraclePlatformTest#testViewFieldLivenessBlocksDeadZeroFieldsAcrossRecordAndProtobuf",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testFlightRecorderRingBufferAndDeterministicJsonReplayToRed",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testProductionAssetFuseFreezesSingleAccountAndAlertOnlyDowngrade",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testUnexpectedRuntimeExceptionEvictsCleanPlayerButProtectsUnsavedOrPaymentFrozenPlayer",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testConfigEconomicArbitrageScannerLiveTablesAndSyntheticLoops",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testStatefulPbtEvilSeasonReopenCatchesDirtyOldSeasonState"
 ]

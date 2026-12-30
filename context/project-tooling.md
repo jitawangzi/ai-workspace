@@ -59,7 +59,7 @@ mvn -B '-DskipTests' test-compile
 
 - **JUnit 5 报告门禁**：Java Profile 统一指向第 2 层 `.ai-stack/scripts/run-jvm-tests.ps1`（自动破除 `<skipTests>true</skipTests>`，宿主 POM 未锁定 Surefire 时回退 3.5.2 以支持 JUnit 5，核对本轮新生成 XML，零执行/全跳过/拼错选择器/失败均不通过；`.ai-workspace/scripts/run-java-tests.ps1` 作为薄兼容转发垫片保留，供历史支付脚本调用）；定向验证可传 `-Project` / `-Test` / `-ExpectedTestsFile <JSON>`。
 - **适用边界**：`workspace-*` 仅适用于只改工作流资料/脚本的任务，不能替代 Java 编译或行为测试。
-- **T4 宿主门禁与适用边界**：[verification-commands.json](verification-commands.json) 的 `tierGates.T4.requiredBatches` 声明 `gm-panel-check`、`t4-zero-bug-gate` 与 `live-acceptance`，三者均已注册命名 Profile（`Doctor` 零告警）。**适用范围**：`T4` 为具备业务测试页与模块双轨验收套件的**常规业务功能 0→1 完整交付主力**；无单一模块号/业务测试台的纯底层或跨模块基础改造按 `T3` 执行。T4 模式下在 `06_design_contract.md` 声明 `<!-- acceptance-target: {...} -->`、`<!-- mutation-target: {...} -->`（及按需 `pbt-target` / `dst-target` / `quint-spec` / `exploit-target`）后即可直接运行 `Task -Operation Run ... -Profile t4-zero-bug-gate` 与 `-Profile live-acceptance`；独立 T2 后置复测亦可显式传 `-ModuleId` 覆盖。
+- **T4 宿主门禁与适用边界**：[verification-commands.json](verification-commands.json) 的 `tierGates.T4.requiredBatches` 声明 `gm-panel-check`、`t4-zero-bug-gate`、`audit-evidence-check` 与 `live-acceptance`，四者均已注册命名 Profile（`Doctor` 零告警）。**适用范围**：`T4` 为具备业务测试页与模块双轨验收套件的**常规业务功能 0→1 完整交付主力**；无单一模块号/业务测试台的纯底层或跨模块基础改造按 `T3` 执行。T4 模式下在 `06_design_contract.md` 声明 `<!-- acceptance-target: {...} -->`、`<!-- mutation-target: {...} -->`（及按需 `pbt-target` / `dst-target` / `quint-spec` / `exploit-target`）后即可直接运行 `Task -Operation Run ... -Profile t4-zero-bug-gate` 与 `-Profile live-acceptance`；独立 T2 后置复测亦可显式传 `-ModuleId` 覆盖。
 
 ### 3.1 本工程存量验收资产增量同步与映射细则
 
