@@ -1,6 +1,6 @@
 ---
 name: stateful-pbt-tester
-description: 有状态属性测试（Stateful PBT）与极简影子参考模型专家。基于本服零依赖 JDK 25 PlayerStatefulTestBase 基座，直接从经人工把关的三表设计契约（STM-* / INV-* / PFS-*）编写 50~80 行极简影子参考模型，串联内置跨 00:00/05:00、精准边界毫秒、CBOR 刷盘冷重载、断线重登与连续重发协议六类环境恶魔动作，对活动、商城、任务、通行证、抽卡、养成等状态型玩法发动长序列随机轰炸并自动 Shrink 坍缩为最短必现反例。
+description: 有状态属性测试（Stateful PBT）与极简影子参考模型专家。基于本服零依赖 JDK 25 PlayerStatefulTestBase 基座，严格遵循“先读需求设计与协议注释，再建影子模型”原则，直接从经人工把关的三表设计契约（STM-* / INV-* / PFS-*）编写 50~80 行极简影子参考模型，串联内置跨 00:00/05:00、精准边界毫秒、CBOR 刷盘冷重载、断线重登与连续重发协议六类环境恶魔动作，对活动、商城、任务、通行证、抽卡、养成等状态型玩法发动长序列随机轰炸并自动 Shrink 坍缩为最短必现反例。
 ---
 
 # Stateful PBT Tester Skill（有状态属性测试与影子参考模型专家）
@@ -15,7 +15,8 @@ description: 有状态属性测试（Stateful PBT）与极简影子参考模型�
 
 凡新增或重构**状态机密集型玩法**（活动、商城、限购礼包、任务、通行证、抽卡保底、养成、月卡/基金），均按以下 4 步接入 `PlayerStatefulTestBase`：
 
-### Step 1：从 `06_design_contract.md` 三表提炼极简影子参考模型（50~80 行）
+### Step 1：先读契约与 `.proto` 注释，再提炼极简影子参考模型（50~80 行）
+- **三层真源读取顺序**：建模前必须先按顺位核对 `.ai-specs/features/<Feature>/`（`01_server_rules.md` / `06_design_contract.md`）与目标模块 `*Msg.proto` 原文及字段注释（无规格存量模块以 `.proto` 注释为准契约），最后再看 `src/main` 实现——确保影子模型对合法哨兵参数（如 `""`/`0`/`-1`）、重置口径与同步分工忠于契约，严禁仅凭源码倒推假设；
 - 实现 `cn.game.games.core.guard.stateful.ShadowModel`：
   - **严禁碰缓存、红点、持久化或异步框架**，只用最直白的 Java `Map` / `int` / `long` / `boolean` 表达三张契约表中的状态机转换（`STM-*`）、守恒方程（`INV-*`）与重置口径（`PFS-*`）；
   - 覆写 `onClockAdvanced(...)`、`onNaturalDayRefreshed(...)`（`00:00` 口径）或 `onBusinessDay5Refreshed(...)`（`05:00` 口径）响应时间推进与刷新事件；

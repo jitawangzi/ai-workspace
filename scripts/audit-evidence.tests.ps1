@@ -1,5 +1,5 @@
 ﻿#requires -Version 7.0
-# 校验反证式审计证据卡门禁（check-audit-evidence.ps1）的正交三路角色、真实行号/符号、异构模型与 RED 复现阻断正反例。
+# 校验反证式审计证据卡门禁（check-audit-evidence.ps1）的正交三路角色、契约真源先读、真实行号/符号、异构模型与 RED 复现阻断正反例。
 $ErrorActionPreference = 'Stop'
 $aiRoot = Split-Path -Parent $PSScriptRoot
 
@@ -14,8 +14,20 @@ $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('audit-evidence-test-' + [guid
 try {
     New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
 
-    # 构造临时源码树（含故意埋入的注释行、空行与真实业务方法行）
+    # 构造临时源码树（含契约 .proto、故意埋入的注释行、空行与真实业务方法行）
     $srcRoot = Join-Path $tempRoot 'src-root'
+    $protoRel = 'protocol/src/main/resources/proto/DemoShopMsg.proto'
+    $protoFull = Join-Path $srcRoot $protoRel
+    New-Item -ItemType Directory -Path (Split-Path -Parent $protoFull) -Force | Out-Null
+    [IO.File]::WriteAllLines($protoFull, @(
+        'syntax = "proto3";'
+        'message DemoShopBuyRequest {'
+        '    int32 shopId = 1; // 商店ID'
+        '    int32 itemId = 2; // 商品ID'
+        '    int32 count = 3;  // 购买数量，必须大于0'
+        '}'
+    ), [Text.UTF8Encoding]::new($false))
+
     $sampleRel = 'game/src/main/java/cn/game/demo/DemoShopHandler.java'
     $sampleFull = Join-Path $srcRoot $sampleRel
     New-Item -ItemType Directory -Path (Split-Path -Parent $sampleFull) -Force | Out-Null
@@ -40,18 +52,19 @@ try {
     $tplOut = (& pwsh -NoProfile -File $checkScript -CardPath $templatePath -SourceRoot $srcRoot 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0) "Unfilled audit-evidence-card template must fail: $tplOut"
 
-    # 2. 正例：三路正交猎手完整证据卡 + 异构模型 + 真实行号/符号 + CONFIRMED_RED 全绿通过
+    # 2. 正例：三路正交猎手完整证据卡 + 契约真源先读 + 异构模型 + 真实行号/符号 + CONFIRMED_RED 全绿通过
     $findingsDir = Join-Path $tempRoot 'findings'
     New-Item -ItemType Directory -Path $findingsDir -Force | Out-Null
 
     $cardNum = @{
-        schemaVersion    = '1.0'
-        feature          = 'DemoShop'
-        auditorRole      = 'NUMERICAL_ASSET'
-        auditorModel     = 'claude-opus-reviewer'
-        implementerModel = 'gemini-pro-builder'
-        commitOrSnapshot = 'abc1234'
-        checks           = @(
+        schemaVersion       = '1.0'
+        feature             = 'DemoShop'
+        auditorRole         = 'NUMERICAL_ASSET'
+        auditorModel        = 'claude-opus-reviewer'
+        implementerModel    = 'gemini-pro-builder'
+        commitOrSnapshot    = 'abc1234'
+        contractSourcesRead = @('spec:none', $protoRel)
+        checks              = @(
             @{
                 protocol   = 'PbProtocol.ShopBuyRequest'
                 checkPoint = '乘法溢出防护检查'
@@ -61,12 +74,13 @@ try {
                 verdict    = 'OK'
             }
         )
-        findings         = @(
+        findings            = @(
             @{
                 id          = 'F-NUM-01'
                 severity    = 'HIGH'
                 file        = $sampleRel
                 line        = 9
+                basis       = 'PROTO: DemoShopMsg.proto#count 必须大于0'
                 summary     = 'count 未拦截负数导致反加钱'
                 proofStatus = 'CONFIRMED_RED'
                 reproTest   = 'cn.game.demo.DemoShopExploitTest#testNegativeCountRejected'
@@ -75,13 +89,14 @@ try {
     }
 
     $cardCross = @{
-        schemaVersion    = '1.0'
-        feature          = 'DemoShop'
-        auditorRole      = 'CROSS_TABLE_LEGACY'
-        auditorModel     = 'gpt-reviewer'
-        implementerModel = 'gemini-pro-builder'
-        commitOrSnapshot = 'abc1234'
-        checks           = @(
+        schemaVersion       = '1.0'
+        feature             = 'DemoShop'
+        auditorRole         = 'CROSS_TABLE_LEGACY'
+        auditorModel        = 'gpt-reviewer'
+        implementerModel    = 'gemini-pro-builder'
+        commitOrSnapshot    = 'abc1234'
+        contractSourcesRead = @($protoRel)
+        checks              = @(
             @{
                 protocol   = 'PbProtocol.ShopBuyRequest'
                 checkPoint = '跨表父子归属校验'
@@ -91,17 +106,18 @@ try {
                 verdict    = 'OK'
             }
         )
-        findings         = @()
+        findings            = @()
     }
 
     $cardAsync = @{
-        schemaVersion    = '1.0'
-        feature          = 'DemoShop'
-        auditorRole      = 'ASYNC_VIEW_SYNC'
-        auditorModel     = 'claude-sonnet-reviewer'
-        implementerModel = 'gemini-pro-builder'
-        commitOrSnapshot = 'abc1234'
-        checks           = @(
+        schemaVersion       = '1.0'
+        feature             = 'DemoShop'
+        auditorRole         = 'ASYNC_VIEW_SYNC'
+        auditorModel        = 'claude-sonnet-reviewer'
+        implementerModel    = 'gemini-pro-builder'
+        commitOrSnapshot    = 'abc1234'
+        contractSourcesRead = @($protoRel)
+        checks              = @(
             @{
                 protocol   = 'PbProtocol.ShopBuyRequest'
                 checkPoint = '全量登录视图与增量 Push 对齐'
@@ -111,7 +127,7 @@ try {
                 verdict    = 'OK'
             }
         )
-        findings         = @(
+        findings            = @(
             @{
                 id          = 'F-SYNC-01'
                 severity    = 'LOW'
@@ -131,7 +147,7 @@ try {
     [IO.File]::WriteAllText($pCross, ($cardCross | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText($pAsync, ($cardAsync | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
 
-    $passOut = (& pwsh -NoProfile -File $checkScript -FindingsDir $findingsDir -SourceRoot $srcRoot -RequireAllThreeRoles -RequireCrossModel -RequireConfirmedRedForFix 2>&1) | Out-String
+    $passOut = (& pwsh -NoProfile -File $checkScript -FindingsDir $findingsDir -SourceRoot $srcRoot -RequireAllThreeRoles -RequireContractSources -RequireCrossModel -RequireConfirmedRedForFix 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -eq 0 -and $passOut -match 'AUDIT_EVIDENCE_CHECK_PASS: cards=3.*checks=3.*confirmedRed=1 unprovenHigh=0') "Valid 3-role cross-model cards should pass: $passOut"
 
     # 3. 反例：行号超出范围必须拦截
@@ -288,7 +304,36 @@ try {
     $bfsOut = (& pwsh -NoProfile -File $checkScript -CardPath $badFindingSymCard -SourceRoot $srcRoot 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0 -and $bfsOut -match 'AUDIT_EVIDENCE_SYMBOL_NOT_FOUND') "Fabricated finding.symbol must fail: $bfsOut"
 
-    Write-Output 'AUDIT_EVIDENCE_TESTS_PASS: checks=13'
+    # 14. Contract-Before-Code 反例：缺失 contractSourcesRead、仅写 spec:none、伪造不存在的 .proto、CONFIRMED_RED 缺 basis 均须拦截
+    $noContractCard = Join-Path $tempRoot 'no-contract-sources.json'
+    $ncSrcObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $ncSrcObj.PSObject.Properties.Remove('contractSourcesRead')
+    [IO.File]::WriteAllText($noContractCard, ($ncSrcObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $ncSrcOut = (& pwsh -NoProfile -File $checkScript -CardPath $noContractCard -SourceRoot $srcRoot -RequireContractSources 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $ncSrcOut -match 'AUDIT_EVIDENCE_MISSING_CONTRACT_SOURCES') "Missing contractSourcesRead must fail under -RequireContractSources: $ncSrcOut"
+
+    $onlyNoneCard = Join-Path $tempRoot 'only-spec-none.json'
+    $onObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $onObj.contractSourcesRead = @('spec:none')
+    [IO.File]::WriteAllText($onlyNoneCard, ($onObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $onOut = (& pwsh -NoProfile -File $checkScript -CardPath $onlyNoneCard -SourceRoot $srcRoot -RequireContractSources 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $onOut -match 'AUDIT_EVIDENCE_MISSING_CONTRACT_SOURCES') "spec:none without real proto/spec must fail: $onOut"
+
+    $ghostProtoCard = Join-Path $tempRoot 'ghost-proto.json'
+    $gpObj = $cardCross | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $gpObj.contractSourcesRead = @('protocol/src/main/resources/proto/GhostMsg.proto')
+    [IO.File]::WriteAllText($ghostProtoCard, ($gpObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $gpOut = (& pwsh -NoProfile -File $checkScript -CardPath $ghostProtoCard -SourceRoot $srcRoot 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $gpOut -match 'AUDIT_EVIDENCE_CONTRACT_SOURCE_NOT_FOUND') "Non-existent proto path in contractSourcesRead must fail: $gpOut"
+
+    $noBasisCard = Join-Path $tempRoot 'no-basis.json'
+    $nbObj = $cardNum | ConvertTo-Json -Depth 6 | ConvertFrom-Json
+    $nbObj.findings[0].PSObject.Properties.Remove('basis')
+    [IO.File]::WriteAllText($noBasisCard, ($nbObj | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    $nbOut = (& pwsh -NoProfile -File $checkScript -CardPath $noBasisCard -SourceRoot $srcRoot -RequireContractSources -RequireConfirmedRedForFix 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $nbOut -match 'AUDIT_EVIDENCE_MISSING_FINDING_BASIS') "CONFIRMED_RED without basis must fail under -RequireContractSources -RequireConfirmedRedForFix: $nbOut"
+
+    Write-Output 'AUDIT_EVIDENCE_TESTS_PASS: checks=14'
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
