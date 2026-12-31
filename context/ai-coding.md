@@ -1,4 +1,4 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-25 expiresAt:2027-06 anchors:game/src/main/java/cn/game/games/net/game/handler/GameBaseHandler.java,game/src/main/java/cn/game/games/net/game/helper/PlayerHelper.java,game/src/main/java/cn/game/games/net/game/helper/ServerHelper.java,core/src/main/java/cn/game/core/util/AsyncUtils.java,util/src/main/java/cn/game/util/DateUtil.java -->
+<!-- context-meta owner:jitawangzi reviewedAt:2026-12-31 expiresAt:2027-06 anchors:game/src/main/java/cn/game/games/net/game/handler/GameBaseHandler.java,game/src/main/java/cn/game/games/net/game/helper/PlayerHelper.java,game/src/main/java/cn/game/games/net/game/helper/ServerHelper.java,game/src/main/java/cn/game/games/net/game/gm/command/GuardOpsGm.java,core/src/main/java/cn/game/core/util/AsyncUtils.java,util/src/main/java/cn/game/util/DateUtil.java -->
 > 迁移说明：保留本服完整的架构、API、事件、GM、物品与条件知识。旧示例仅说明调用形态；新增代码的通用编码/架构/缺陷红线继承第 2 层 `.ai-stack/rules/`，本服适配遵循 [coding-style.md](coding-style.md) 与 [defect-checkpoints.md](defect-checkpoints.md)，任务流程遵循根 AGENTS.md。API 签名以当前源码为准。
 
 # ai-coding.md
@@ -400,8 +400,8 @@ DateUtil.nextDayStartTime(1);    // 次日 00:00 毫秒时间戳
 *   **GM Web 工作台入口**：非生产模式启动 `GameServer` 时默认启用内嵌 HTTP 工作台，默认地址 **`http://127.0.0.1:18080/gm-console`**（配置键 `gm.http.enabled/port/host/requireAuth/opsToken`，详见 [doc/deployment_guide.md](../../doc/deployment_guide.md)）。
 *   **安全分级体系 `GmSecurityTier`**：
     *   **`DEV_TEST_ONLY`**（研发与测试专用）：全服/个人高危写操作、模块重置（`gm.resetModule`）、时间偏移修改（`time.set`/`time.offset`/`time.reset`）、可控随机序列注入（`gm.rng.*`）、请求 Trace 录制（`gm.trace.*`）及快照还原/冷重载（`gm.snapshot.*`、`gm.flushAndColdReload`）。**在生产环境（`RunMode.PRODUCTION`）启动或自省时自动强行裁剪与屏蔽，严防外部入侵**。
-    *   **`OPS_SAFE`**（只读运维排查）：支持生产环境安全执行的只读指令，如配表自描述与分页检索（`config.tables`、`config.list`、`config.get`）、协议与错误码目录自省（`proto.catalog`、`proto.errors`）、时间查询（`time.status`）、修数算子清单与审计日志查询（`repair.list`、`repair.auditLog`）等。
-    *   **`OPS_REPAIR`**（受控具名修数）：生产环境下**唯一允许**的写操作，严禁开放通用任意写接口。修数必须封装为具名算子（`OpsRepairService`），强制执行 `dryRun` 沙箱内存演练、JSON Diff 比对、`PlayerWriteGuard` 隔离落盘与 JSONL 审计日志记录。
+    *   **`OPS_SAFE`**（只读运维排查）：支持生产环境安全执行的只读指令，如配表自描述与分页检索（`config.tables`、`config.list`、`config.get`）、协议与错误码目录自省（`proto.catalog`、`proto.errors`）、时间查询（`time.status`）、修数算子清单与审计日志查询（`repair.list`、`repair.auditLog`）、运行期安全守卫状态与飞行轨迹导出（`guard.status`、`guard.flightexport`）等。
+    *   **`OPS_REPAIR`**（受控具名修数）：生产环境下**唯一允许**的写操作，严禁开放通用任意写接口。修数必须封装为具名算子（`OpsRepairService`），强制执行 `dryRun` 沙箱内存演练、JSON Diff 比对、`PlayerWriteGuard` 隔离落盘与 JSONL 审计日志记录；运行期资产熔断调参、未知异常自愈灰度切换、单账号 `ANOMALY_FROZEN` 解冻落盘与强制安全驱逐统一由 `GuardOpsGm`（`guard.fusemode`/`guard.fusethreshold`/`guard.evictmode`/`guard.unfreeze`/`guard.forceevict`，均采用 `GmScope.GLOBAL`）管控。
 
 ### 12.2 注解体系与开发规范
 
@@ -514,5 +514,6 @@ DateUtil.nextDayStartTime(1);    // 次日 00:00 毫秒时间戳
 | `CacheType` / `IdCache` | Redis Key 枚举与分布式路由 | `core/src/main/java/cn/game/core/cache/CacheType.java`、`id/IdCache.java` | 新增全局 Key 在 `CacheType` 统一登记；分布式对象类型见 `DistributedObjectType` |
 | `GmDispatcher` / `GmWebConsoleServer` | 注解 GM 调度与 Web 控制台 | `game/src/main/java/cn/game/games/net/game/gm/GmDispatcher.java`、`web/GmWebConsoleServer.java` | 新 GM 用 `@GmGroup`/`@GmAction`/`@GmParam`；控制台默认 `http://127.0.0.1:18080/gm-console` |
 | `OpsRepairService` / `HotRepairPatchRegistry` / `CodeHotUpdateManager` | 一/二/三期在线修数、隔离补丁与 JVM 热更新 | `game/src/main/java/cn/game/games/net/game/gm/repair/OpsRepairService.java`、`repair/patch/HotRepairPatchRegistry.java`、`hotupdate/CodeHotUpdateManager.java` | 一/二期受 `OPS_REPAIR`/`REPAIR`（补丁管理 `ADMIN`）与审计门禁约束；三期默认关闭，需 `gm.hotupdate.enabled=true` + `ADMIN` + `reason` + 全集群 DryRun 预检，详见 [doc/gm-hot-repair-and-hotupdate.md](../../doc/gm-hot-repair-and-hotupdate.md) |
+| `GuardOpsGm` / `PlayerFlightRecorder` / `ProductionAssetFuse` | 运行期飞行记录仪、单账号资产熔断与异常冻结运维控制面 | `game/src/main/java/cn/game/games/net/game/gm/command/GuardOpsGm.java`、`core/guard/PlayerFlightRecorder.java`、`ProductionAssetFuse.java` | 线上支持 `guard.status`/`flightexport`（`OPS_SAFE`）与 `fusemode`/`fusethreshold`/`evictmode`/`unfreeze`/`forceevict`（`OPS_REPAIR`）；灰度开关 `-Dgame.asset.fuse.mode` / `-Dgame.dirty.evict.mode` |
 | `ModuleAcceptanceEngine` | 进程内模块双轨验收引擎 | `game/src/main/java/cn/game/games/net/game/gm/acceptance/ModuleAcceptanceEngine.java` | 模块级 `CONTRACT` + `MATRIX_SCAN` 验收与沙盒隔离 |
 | `ErrorMsgEnum` / `OpType` | 通用错误码与流水原因枚举 | `protocol/src/main/java/cn/game/protocol/manual/ErrorMsgEnum.java`、`OpType.java` | 优先复用已有通用错误码，不随意造重复码 |
