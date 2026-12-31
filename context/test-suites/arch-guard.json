@@ -25,5 +25,10 @@
   "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testProductionAssetFuseFreezesSingleAccountAndAlertOnlyDowngrade",
   "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testUnexpectedRuntimeExceptionEvictsCleanPlayerButProtectsUnsavedOrPaymentFrozenPlayer",
   "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testConfigEconomicArbitrageScannerLiveTablesAndSyntheticLoops",
-  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testStatefulPbtEvilSeasonReopenCatchesDirtyOldSeasonState"
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testStatefulPbtEvilSeasonReopenCatchesDirtyOldSeasonState",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testFirstPacketAssetFuseIncludesTriggeringFrameAndSensitiveDeduplicatedFiltering",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testRndLongGaussianBytesDeterministicReplayAndTruncationFlag",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testSlidingWindowBlocksBoundaryBurstPinsCoreCurrencyAndAlertOnlyAccumulates",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testGuardOpsGmControlPlaneAndDirtyEvictGrayMode",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testScannerResetTypeMutualExclusionAndMultiCycleCloneSafety"
 ]

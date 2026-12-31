@@ -50,6 +50,7 @@
   "cn.game.games.net.game.helper.PlayerSaveRiskTest#actualLoadHookFailureRetainsDirtyObject",
   "cn.game.games.net.game.helper.PlayerSaveRiskTest#actualReconnectProtocolWithZeroClientIdCannotBypassProtection",
   "cn.game.games.net.game.helper.PlayerSaveRiskTest#offlinePaymentClosesScopeBeforeSavingAndCleanup",
+  "cn.game.games.net.game.helper.PlayerSaveRiskTest#anomalyUnfreezePreservesNonRetryableDbFailureAndDeferredTimerBlocksEviction",
   "cn.game.games.net.game.helper.PaymentIdempotencyTest#concurrentAndRepeatedNotificationsSucceedOnlyAfterCommit",
   "cn.game.games.net.game.helper.PaymentIdempotencyTest#legacyAndUnprovenStatesRemainBlocked",
   "cn.game.games.net.game.helper.PaymentIdempotencyTest#proofRejectsIdentityProductAndAmountMismatch",
