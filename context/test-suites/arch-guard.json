@@ -30,5 +30,9 @@
   "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testRndLongGaussianBytesDeterministicReplayAndTruncationFlag",
   "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testSlidingWindowBlocksBoundaryBurstPinsCoreCurrencyAndAlertOnlyAccumulates",
   "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testGuardOpsGmControlPlaneAndDirtyEvictGrayMode",
-  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testScannerResetTypeMutualExclusionAndMultiCycleCloneSafety"
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testScannerResetTypeMutualExclusionAndMultiCycleCloneSafety",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testPrepopulatedMailboxLogContextStillActivatesFlightRecorderAndDirtySelfHeal",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testEvictionPreCleanupOrderMidRequestCommitAndStandaloneWriteProtection",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testGuardOpsCrossMailboxRejectionFuseCapNonProdResetGuardRndAndTransformerSkip",
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testLazyResetPreservesSuccessDualDomainPersistenceAuditAndSnapshotterTailConsistency"
 ]
