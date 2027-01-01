@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 # 校验 check-design-contract.ps1 三表契约门禁与 invoke-clean-room-sandbox.ps1 物理净室双盲隔离全生命周期正反例。
 $ErrorActionPreference = 'Stop'
 $aiRoot = Split-Path -Parent $PSScriptRoot
@@ -210,6 +210,20 @@ try {
     [IO.File]::WriteAllText($goodTestFile, 'package cn.game.demo; public class GoodCleanRoomTest { @org.junit.jupiter.api.Test public void ok() { org.junit.jupiter.api.Assertions.assertEquals(1, 1); } }')
     $goodVerifyOut = (& pwsh -NoProfile -File $sandboxScript -Action Verify -SandboxPath $sandboxDir 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -eq 0 -and $goodVerifyOut -match 'CLEAN_ROOM_VERIFY_PASS') "Valid clean room test should pass Verify: $goodVerifyOut"
+
+    # 反例 3（Batch B）：仅在注释/字符串内假装写 assertTrue(true) 的空壳测试必须被剥离注释后拦截
+    $commentOnlyTest = Join-Path $sandboxDir 'output/cn/game/demo/CommentOnlyAssertTest.java'
+    [IO.File]::WriteAllText($commentOnlyTest, 'package cn.game.demo; public class CommentOnlyAssertTest { @org.junit.jupiter.api.Test public void fake() { /* assertEquals(1, 1); */ String s = "assertTrue(true)"; } }')
+    $commentVerifyOut = (& pwsh -NoProfile -File $sandboxScript -Action Verify -SandboxPath $sandboxDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $commentVerifyOut -match 'CLEAN_ROOM_VACUOUS_TEST_NO_ASSERTION') "Comment/string-only assertion must be rejected: $commentVerifyOut"
+    Remove-Item -LiteralPath $commentOnlyTest -Force
+
+    # 反例 4（Batch B）：篡改沙盒内 clean-room-manifest.json 必须被宿主侧信任封印拦截
+    $origManifestText = [IO.File]::ReadAllText($manifestFile, [Text.Encoding]::UTF8)
+    [IO.File]::WriteAllText($manifestFile, ($origManifestText + "`n "), [Text.UTF8Encoding]::new($false))
+    $tamperManifestOut = (& pwsh -NoProfile -File $sandboxScript -Action Verify -SandboxPath $sandboxDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $tamperManifestOut -match 'CLEAN_ROOM_MANIFEST_TAMPERED') "Tampered clean-room-manifest.json must be rejected by host trust seal: $tamperManifestOut"
+    [IO.File]::WriteAllText($manifestFile, $origManifestText, [Text.UTF8Encoding]::new($false))
 
     $cleanOut = (& pwsh -NoProfile -File $sandboxScript -Action Clean -SandboxPath $sandboxDir 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -eq 0 -and -not (Test-Path -LiteralPath $sandboxDir)) "Clean action should remove sandbox directory: $cleanOut"

@@ -34,5 +34,9 @@
   "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testPrepopulatedMailboxLogContextStillActivatesFlightRecorderAndDirtySelfHeal",
   "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testEvictionPreCleanupOrderMidRequestCommitAndStandaloneWriteProtection",
   "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testGuardOpsCrossMailboxRejectionFuseCapNonProdResetGuardRndAndTransformerSkip",
-  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testLazyResetPreservesSuccessDualDomainPersistenceAuditAndSnapshotterTailConsistency"
+  "cn.game.games.core.guard.Wave5RuntimeSelfHealingTest#testLazyResetPreservesSuccessDualDomainPersistenceAuditAndSnapshotterTailConsistency",
+  "cn.game.games.core.guard.host.ZeroBugKitHostBridgeTest#testHostAdaptersImplementZeroBugKitSpiNatively",
+  "cn.game.games.core.guard.host.ZeroBugKitHostBridgeTest#testHostSemanticsJsonDrivesConfigurableBytecodeGuardScanner",
+  "cn.game.games.core.guard.host.ZeroBugKitHostBridgeTest#testZeroBugKitSwarmMutatorBridgedToHostSwarmAdapter",
+  "cn.game.games.core.guard.host.ZeroBugKitHostBridgeTest#testZeroBugKitExhaustiveFaultAndActorEvictionOnHost"
 ]

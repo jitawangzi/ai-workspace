@@ -292,7 +292,24 @@ int a = 1;
     $auditDefaultArgs = ($vcJson.commands.'audit-evidence-check'.arguments -join ' ')
     Assert-Check ($auditDefaultArgs -match '-RequireConfirmedRedForFix') "audit-evidence-check must enforce -RequireConfirmedRedForFix: $auditDefaultArgs"
 
-    Write-Output 'T4_ZERO_BUG_GATE_TESTS_PASS: checks=19'
+    # 20. Batch B: T4 minMutationScore < 0.80 & unclosed Markdown fence must fail-closed; DST + Quint both present runs both gates
+    $lowScoreFile = Join-Path $tempRoot 'low_score_06.md'
+    [IO.File]::WriteAllText($lowScoreFile, ($simpleBody -replace '"minMutationScore":0\.85', '"minMutationScore":0.50'), [Text.UTF8Encoding]::new($false))
+    $lowScoreOut = (& pwsh -NoProfile -File $gateScript -ContractPath $lowScoreFile -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $lowScoreOut -match 'T4_GATE_MIN_MUTATION_SCORE_TOO_LOW') "T4 minMutationScore < 0.80 must fail: $lowScoreOut"
+
+    $unclosedFenceFile = Join-Path $tempRoot 'unclosed_fence_06.md'
+    [IO.File]::WriteAllText($unclosedFenceFile, ($simpleBody + "`n``````markdown`n# unclosed fence"), [Text.UTF8Encoding]::new($false))
+    $unclosedFenceOut = (& pwsh -NoProfile -File $gateScript -ContractPath $unclosedFenceFile -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $unclosedFenceOut -match 'T4_GATE_UNCLOSED_MARKDOWN_FENCE|UNCLOSED') "Unclosed Markdown fence in contract must fail: $unclosedFenceOut"
+
+    $bothDstQuintFile = Join-Path $tempRoot 'both_dst_quint_06.md'
+    $bothDstQuintBody = ($fullBody -replace '# Full Zero-Bug T4 Contract', "# Both DST and Quint`n<!-- quint-spec: {`"specFiles`":[`".ai-specs/features/DeterministicSimulationPlatform/models/cross_server_idempotent_transfer.qnt`"],`"invariants`":[`"InvGlobalAssetConservation`"]} -->")
+    [IO.File]::WriteAllText($bothDstQuintFile, $bothDstQuintBody, [Text.UTF8Encoding]::new($false))
+    $bothPlanOut = (& pwsh -NoProfile -File $gateScript -ContractPath $bothDstQuintFile -PlanOnly 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $bothPlanOut -match 'gates=arch-guard,mutation-gate,stateful-pbt,dst-gate,quint-spec,exploit-gate') "When both dst-target and quint-spec exist, both gates must be planned: $bothPlanOut"
+
+    Write-Output 'T4_ZERO_BUG_GATE_TESTS_PASS: checks=20'
 } finally {
     $env:AI_SOP_SPEC_DIR = $savedSpecDir
     if (Test-Path -LiteralPath $tempRoot) {

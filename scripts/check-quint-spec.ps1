@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
     Quint 跨服形式化协议规约双模式校验门禁脚本（自动探测 PATH 中真实 Quint CLI；缺失时执行词法/括号/顶层不变量非空壳静态校验并显式披露 CLI_NOT_INSTALLED，传 -RequireCli 时严格 Fail-Closed）。
@@ -58,6 +58,9 @@ function Strip-MarkdownCodeBlocks([string]$Text) {
                 $fenceLen = 0
             }
         }
+    }
+    if ($inFence) {
+        throw "QUINT_UNCLOSED_MARKDOWN_FENCE: Unclosed Markdown code fence detected in design contract"
     }
     $joined = $clean -join "`n"
     return [regex]::Replace($joined, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
@@ -241,7 +244,9 @@ function Extract-TopLevelQuintVals([string]$Code) {
                 break
             }
             if ($st.Brace -eq 0 -and $st.Kind -eq 'RBRACE') { break }
-            if ($st.Brace -eq 1 -and $st.Paren -eq 0 -and $st.Bracket -eq 0 -and $st.Kind -eq 'IDENT' -and $topDecls.Contains($st.Text)) {
+            $prevTok = if ($scan -gt 0) { $tokens[$scan - 1] } else { $null }
+            $isMemberAccess = ($null -ne $prevTok -and $prevTok.Kind -eq 'SYM' -and $prevTok.Text -eq '.')
+            if (-not $isMemberAccess -and $st.Brace -eq 1 -and $st.Paren -eq 0 -and $st.Bracket -eq 0 -and $st.Kind -eq 'IDENT' -and $topDecls.Contains($st.Text)) {
                 break
             }
         }
@@ -255,7 +260,9 @@ function Extract-TopLevelQuintVals([string]$Code) {
                 $exprEnd = $et.Start
                 break
             }
-            if ($et.Brace -eq 1 -and $et.Paren -eq 0 -and $et.Bracket -eq 0 -and $et.Kind -eq 'IDENT' -and $topDecls.Contains($et.Text)) {
+            $prevEndTok = if ($endScan -gt 0) { $tokens[$endScan - 1] } else { $null }
+            $isEndMemberAccess = ($null -ne $prevEndTok -and $prevEndTok.Kind -eq 'SYM' -and $prevEndTok.Text -eq '.')
+            if (-not $isEndMemberAccess -and $et.Brace -eq 1 -and $et.Paren -eq 0 -and $et.Bracket -eq 0 -and $et.Kind -eq 'IDENT' -and $topDecls.Contains($et.Text)) {
                 $exprEnd = $et.Start
                 break
             }

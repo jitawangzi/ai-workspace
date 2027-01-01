@@ -61,6 +61,9 @@ function Strip-MarkdownFencesOnly([string]$Text) {
             }
         }
     }
+    if ($inFence) {
+        throw "T4_GATE_UNCLOSED_MARKDOWN_FENCE: Unclosed Markdown code fence detected in design contract"
+    }
     return $cleanLines
 }
 
@@ -76,7 +79,13 @@ function Try-ParseSingleLineTarget([string]$StrippedContent, [string]$TagName) {
     if ($matches.Count -eq 0) {
         return $null
     }
+    if ($matches.Count -gt 1) {
+        throw "T4_GATE_DUPLICATE_METADATA_BLOCK: Found $($matches.Count) <!-- ${TagName}: ... --> blocks (at most 1 allowed)"
+    }
     $rawInner = $matches[0].Groups[1].Value.Trim()
+    if (($rawInner -match '[\r\n]') -or -not ($rawInner.StartsWith('{') -and $rawInner.EndsWith('}'))) {
+        throw "T4_GATE_INVALID_METADATA_FORMAT: <!-- ${TagName}: ... --> must be a single-line JSON object"
+    }
     return (ConvertFrom-Json -InputObject $rawInner -ErrorAction Stop)
 }
 
@@ -178,6 +187,12 @@ if ($null -eq $mutationTarget) {
 if ($true -ne $mutationTarget.enforceZeroCriticalSurvivors) {
     throw "T4_GATE_CRITICAL_SURVIVORS_NOT_ENFORCED: T4 门禁要求 mutation-target.enforceZeroCriticalSurvivors 必须为 true，严禁放行游戏服高危变异存活 ($resolvedContractPath)"
 }
+if ($null -eq $mutationTarget.PSObject.Properties['minMutationScore'] -or ([double]$mutationTarget.minMutationScore -lt 0.80)) {
+    throw "T4_GATE_MIN_MUTATION_SCORE_TOO_LOW: T4 门禁要求 mutation-target.minMutationScore >= 0.80，当前值=$($mutationTarget.minMutationScore) ($resolvedContractPath)"
+}
+if ($null -ne $mutationTarget.PSObject.Properties['maxTimedOutRatio'] -and $null -ne $mutationTarget.maxTimedOutRatio -and ([double]$mutationTarget.maxTimedOutRatio -gt 0.50)) {
+    throw "T4_GATE_MAX_TIMED_OUT_RATIO_TOO_HIGH: T4 门禁要求 mutation-target.maxTimedOutRatio <= 0.50，当前值=$($mutationTarget.maxTimedOutRatio) ($resolvedContractPath)"
+}
 
 # 3. 扫描 STM-* 与 PFS-* 数据行特征（支持粗体/斜体/反引号格式），防止状态机/跨周期或跨服/异步锁玩法遗漏对应门禁声明
 $stmRows = [System.Collections.Generic.List[string]]::new()
@@ -208,8 +223,9 @@ if ($requiresDstOrQuint -and ($null -eq $dstTarget) -and ($null -eq $quintSpec))
 $hasValidExploitExempt = $false
 if ($null -ne $exploitExempt) {
     $exemptReason = if ($null -ne $exploitExempt.PSObject.Properties['reason'] -and ($exploitExempt.reason -is [string])) { $exploitExempt.reason.Trim() } else { '' }
-    if ($exemptReason.Length -lt 10 -or $exemptReason -match 'TODO_CONTRACT_') {
-        throw "T4_GATE_INVALID_EXPLOIT_EXEMPT_REASON: exploit-exempt.reason 必须提供不少于 10 个有效字符的具体纯只读/底座无写协议理由 ($resolvedContractPath)"
+    $compactReason = ($exemptReason -replace '\s+', '')
+    if ($compactReason.Length -lt 10 -or $exemptReason -match '(?i)(TODO_CONTRACT_|\bTODO\b|\bTBD\b|待定|暂缓|跳过|\bskip\b|\btemp\b)') {
+        throw "T4_GATE_INVALID_EXPLOIT_EXEMPT_REASON: exploit-exempt.reason 必须提供不少于 10 个有效非空白字符且无占位的具体纯只读/底座无写协议理由 ($resolvedContractPath)"
     }
     $hasValidExploitExempt = $true
 }
@@ -230,7 +246,8 @@ if ($null -ne $pbtTarget) {
 }
 if ($null -ne $dstTarget) {
     $plannedGates.Add('dst-gate')
-} elseif ($null -ne $quintSpec) {
+}
+if ($null -ne $quintSpec) {
     $plannedGates.Add('quint-spec')
 }
 if ($null -ne $exploitTarget) {
@@ -351,7 +368,8 @@ try {
         if ($LASTEXITCODE -ne 0) {
             throw "T4_GATE_DST_FAILED: dst-gate failed with exit code $LASTEXITCODE"
         }
-    } elseif ($null -ne $quintSpec) {
+    }
+    if ($null -ne $quintSpec) {
         $quintScript = Join-Path $effectiveScriptsDir 'check-quint-spec.ps1'
         if (-not (Test-Path -LiteralPath $quintScript -PathType Leaf)) {
             throw "T4_GATE_RUNNER_MISSING: Missing check-quint-spec runner script: $quintScript"

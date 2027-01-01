@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
     物理净室双盲测试隔离沙盒投影、防越界审计与测试产物受控回填工具（不触碰 .ai-sop / .ai-stack 只读层）。
@@ -24,7 +24,8 @@ param(
     [string[]]$ProtoFilter = @(),
     [string[]]$ConfigFilter = @(),
     [switch]$StrictContract,
-    [switch]$AllowAcceptanceSuiteHarvest
+    [switch]$AllowAcceptanceSuiteHarvest,
+    [switch]$AllowOverwriteExisting
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,10 +48,95 @@ function Assert-NoReparsePointsInTree([string]$RootDir) {
     }
 }
 
+function Test-IsUnsafeSandboxPath([string]$CandidateFull, [string]$HostRootPath) {
+    $normCand = [IO.Path]::GetFullPath($CandidateFull).TrimEnd('\', '/')
+    $normHost = [IO.Path]::GetFullPath($HostRootPath).TrimEnd('\', '/')
+    $pathRoot = [IO.Path]::GetPathRoot($CandidateFull)
+    if ([string]::IsNullOrWhiteSpace($normCand) -or ($null -ne $pathRoot -and $normCand.Equals($pathRoot.TrimEnd('\', '/'), [System.StringComparison]::OrdinalIgnoreCase))) {
+        return $true
+    }
+    $sep = [IO.Path]::DirectorySeparatorChar
+    $candPrefix = $normCand + $sep
+    $hostPrefix = $normHost + $sep
+    if ($candPrefix.StartsWith($hostPrefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    if ($hostPrefix.StartsWith($candPrefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    return $false
+}
+
+function Get-HostSealPath([string]$SandboxFullPath) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes(([IO.Path]::GetFullPath($SandboxFullPath).TrimEnd('\', '/')).ToLowerInvariant())
+    $hashBytes = [System.Security.Cryptography.SHA256]::HashData($bytes)
+    $hex = ([BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
+    return (Join-Path $aiRoot ".runtime/clean-room-seals/$hex.json")
+}
+
+function Strip-JavaCommentsAndStrings([string]$Code) {
+    $sb = [System.Text.StringBuilder]::new($Code.Length)
+    $len = $Code.Length
+    $i = 0
+    while ($i -lt $len) {
+        $c = $Code[$i]
+        if ($c -eq [char]'"') {
+            [void]$sb.Append('""'); $i++
+            while ($i -lt $len) {
+                if ($Code[$i] -eq [char]'\' -and ($i + 1) -lt $len) { $i += 2; continue }
+                if ($Code[$i] -eq [char]'"') { $i++; break }
+                $i++
+            }
+            continue
+        }
+        if ($c -eq [char]"'") {
+            [void]$sb.Append("''"); $i++
+            while ($i -lt $len) {
+                if ($Code[$i] -eq [char]'\' -and ($i + 1) -lt $len) { $i += 2; continue }
+                if ($Code[$i] -eq [char]"'") { $i++; break }
+                $i++
+            }
+            continue
+        }
+        if ($c -eq [char]'/' -and ($i + 1) -lt $len -and $Code[$i + 1] -eq [char]'/') {
+            $i += 2; while ($i -lt $len -and $Code[$i] -ne [char]"`n") { $i++ }; continue
+        }
+        if ($c -eq [char]'/' -and ($i + 1) -lt $len -and $Code[$i + 1] -eq [char]'*') {
+            $i += 2
+            while (($i + 1) -lt $len) {
+                if ($Code[$i] -eq [char]'*' -and $Code[$i + 1] -eq [char]'/') { $i += 2; break }
+                if ($Code[$i] -eq [char]"`n") { [void]$sb.Append("`n") }
+                $i++
+            }
+            [void]$sb.Append(' '); continue
+        }
+        [void]$sb.Append($c); $i++
+    }
+    return $sb.ToString()
+}
+
+function Strip-MarkdownFencesAndInlineSpans([string]$Text) {
+    $lines = $Text -split "`r?`n"
+    $clean = [System.Collections.Generic.List[string]]::new()
+    $inFence = $false; $fenceChar = ''; $fenceLen = 0
+    foreach ($line in $lines) {
+        if (-not $inFence) {
+            if ($line -match '^\s{0,3}(`{3,}|~{3,})(.*)$') {
+                $marker = $Matches[1]; $info = $Matches[2]
+                if ($marker[0] -eq '`' -and $info.Contains('`')) { $clean.Add($line); continue }
+                $inFence = $true; $fenceChar = [string]$marker[0]; $fenceLen = $marker.Length; continue
+            }
+            $clean.Add($line)
+        } else {
+            if ($line -match ('^\s{0,3}' + [regex]::Escape($fenceChar) + '{' + $fenceLen + ',}\s*$')) {
+                $inFence = $false; $fenceChar = ''; $fenceLen = 0
+            }
+        }
+    }
+    if ($inFence) { throw "CLEAN_ROOM_UNCLOSED_MARKDOWN_FENCE: Unclosed Markdown code fence in design contract" }
+    return [regex]::Replace(($clean -join "`n"), '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
+}
+
 function Parse-MutationTargetFromContract([string]$ContractFile) {
     if (-not (Test-Path -LiteralPath $ContractFile -PathType Leaf)) { return $null }
-    $raw = [IO.File]::ReadAllText($ContractFile, [Text.Encoding]::UTF8)
-    $m = [regex]::Match($raw, '<!--\s*mutation-target:\s*(\{[^\r\n]*\})\s*-->')
+    $stripped = Strip-MarkdownFencesAndInlineSpans -Text ([IO.File]::ReadAllText($ContractFile, [Text.Encoding]::UTF8))
+    $m = [regex]::Match($stripped, '<!--\s*mutation-target:\s*(\{[^\r\n]*?\})\s*-->')
     if (-not $m.Success) { return $null }
     return ($m.Groups[1].Value | ConvertFrom-Json -ErrorAction Stop)
 }
@@ -154,10 +240,9 @@ if ($Action -eq 'Prepare') {
     } else {
         $SandboxPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SandboxPath)
     }
-    $hostPrefix = ([IO.Path]::GetFullPath($hostRoot)).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
     $sandboxFull = [IO.Path]::GetFullPath($SandboxPath)
-    if ($sandboxFull.StartsWith($hostPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "CLEAN_ROOM_INSIDE_WORKSPACE_FORBIDDEN: SandboxPath must reside outside host workspace root: $sandboxFull"
+    if (Test-IsUnsafeSandboxPath -CandidateFull $sandboxFull -HostRootPath $hostRoot) {
+        throw "CLEAN_ROOM_INSIDE_WORKSPACE_FORBIDDEN: SandboxPath must reside outside host workspace root and cannot be host root or any ancestor directory: $sandboxFull"
     }
     if (Test-Path -LiteralPath $sandboxFull) {
         throw "CLEAN_ROOM_PATH_ALREADY_EXISTS: $sandboxFull"
@@ -273,6 +358,12 @@ if ($Action -eq 'Prepare') {
     }
     $manifestPath = Join-Path $sandboxFull 'clean-room-manifest.json'
     ($manifest | ConvertTo-Json -Depth 8) | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+    $manifestSha = Get-Sha256Lower $manifestPath
+    $sealPath = Get-HostSealPath -SandboxFullPath $sandboxFull
+    $sealDir = Split-Path -Parent $sealPath
+    if (-not (Test-Path -LiteralPath $sealDir -PathType Container)) { New-Item -ItemType Directory -Path $sealDir -Force | Out-Null }
+    $sealObj = [ordered]@{ schemaVersion = '1.0'; feature = $Feature; sandboxRoot = $sandboxFull; manifestSha256 = $manifestSha; createdAtUtc = $manifest.createdAtUtc }
+    ($sealObj | ConvertTo-Json -Depth 4) | Set-Content -LiteralPath $sealPath -Encoding UTF8
     Write-Output "CLEAN_ROOM_PREPARED: $sandboxFull"
     exit 0
 }
@@ -291,11 +382,22 @@ if ($Action -eq 'Clean') {
     if ($manifest.schemaVersion -ne '1.0' -or [string]::IsNullOrWhiteSpace($manifest.feature)) {
         throw "CLEAN_ROOM_INVALID_MANIFEST_FOR_CLEAN: $manifestPath"
     }
-    $hostPrefix = ([IO.Path]::GetFullPath($hostRoot)).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
-    if ($sandboxFull.StartsWith($hostPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "CLEAN_ROOM_REFUSE_CLEAN_INSIDE_HOST: $sandboxFull"
+    if (Test-IsUnsafeSandboxPath -CandidateFull $sandboxFull -HostRootPath $hostRoot) {
+        throw "CLEAN_ROOM_REFUSE_CLEAN_INSIDE_HOST: Refusing to delete host root, descendant, ancestor, or filesystem root: $sandboxFull"
     }
+    $rootItemForClean = Get-Item -LiteralPath $sandboxFull -Force
+    if ($rootItemForClean.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "CLEAN_ROOM_SYMLINK_ESCAPE: Refusing to clean ReparsePoint sandbox root: $sandboxFull"
+    }
+    $declaredRoot = if ($null -ne $manifest.PSObject.Properties['sandboxRoot'] -and -not [string]::IsNullOrWhiteSpace([string]$manifest.sandboxRoot)) {
+        [IO.Path]::GetFullPath([string]$manifest.sandboxRoot).TrimEnd('\', '/')
+    } else { '' }
+    if ([string]::IsNullOrWhiteSpace($declaredRoot) -or -not $declaredRoot.Equals($sandboxFull.TrimEnd('\', '/'), [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "CLEAN_ROOM_INVALID_MANIFEST_FOR_CLEAN: manifest sandboxRoot ('$declaredRoot') does not match target path ('$sandboxFull')"
+    }
+    $sealPathForClean = Get-HostSealPath -SandboxFullPath $sandboxFull
     Remove-Item -LiteralPath $sandboxFull -Recurse -Force
+    if (Test-Path -LiteralPath $sealPathForClean -PathType Leaf) { Remove-Item -LiteralPath $sealPathForClean -Force -ErrorAction SilentlyContinue }
     Write-Output "CLEAN_ROOM_CLEANED: $sandboxFull"
     exit 0
 }
@@ -304,6 +406,15 @@ function Invoke-VerifyCleanRoom([string]$RootDir, [object]$ManifestObj) {
     Assert-NoReparsePointsInTree -RootDir $RootDir
     if ([int]$ManifestObj.exportedForbiddenMainFilesCount -ne 0) {
         throw "CLEAN_ROOM_TAINTED_MANIFEST: exportedForbiddenMainFilesCount=$($ManifestObj.exportedForbiddenMainFilesCount)"
+    }
+    $sealPath = Get-HostSealPath -SandboxFullPath $RootDir
+    if (-not (Test-Path -LiteralPath $sealPath -PathType Leaf)) {
+        throw "CLEAN_ROOM_UNTRUSTED_MANIFEST: Missing host-side trust seal for sandbox '$RootDir' (must be created by Prepare)"
+    }
+    $sealObj = Get-Content -LiteralPath $sealPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+    $actualManifestSha = Get-Sha256Lower (Join-Path $RootDir 'clean-room-manifest.json')
+    if ($actualManifestSha -cne ([string]$sealObj.manifestSha256).ToLowerInvariant()) {
+        throw "CLEAN_ROOM_MANIFEST_TAMPERED: Sandbox clean-room-manifest.json hash mismatch against host trust seal (expected=$($sealObj.manifestSha256) actual=$actualManifestSha)"
     }
 
     $allowedSandboxRelSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -351,10 +462,11 @@ function Invoke-VerifyCleanRoom([string]$RootDir, [object]$ManifestObj) {
             throw "CLEAN_ROOM_OUTPUT_OVERWRITES_FORBIDDEN_IMPL: $($gt.FullName)"
         }
         $code = [IO.File]::ReadAllText($gt.FullName, [Text.Encoding]::UTF8)
-        if ($code -match '\b(?:getDeclaredField|getDeclaredFields|getDeclaredMethod|getDeclaredMethods|getDeclaredConstructor|setAccessible|trySetAccessible|privateLookupIn)\s*\(') {
+        $codeNoCommentsOrStrings = Strip-JavaCommentsAndStrings -Code $code
+        if ($codeNoCommentsOrStrings -match '\b(?:getDeclaredField|getDeclaredFields|getDeclaredMethod|getDeclaredMethods|getDeclaredConstructor|setAccessible|trySetAccessible|privateLookupIn)\s*\(') {
             throw "CLEAN_ROOM_REFLECTION_BACKDOOR_DETECTED: $($gt.FullName)"
         }
-        if ($code -notmatch '\b(?:assert[A-Za-z0-9_]*|fail)\s*\(') {
+        if ($codeNoCommentsOrStrings -notmatch '\b(?:assert[A-Za-z0-9_]*|fail)\s*\(') {
             throw "CLEAN_ROOM_VACUOUS_TEST_NO_ASSERTION: $($gt.FullName)"
         }
         foreach ($fc in $ManifestObj.forbiddenClasses) {
@@ -406,6 +518,9 @@ if ($Action -eq 'Harvest') {
             throw "CLEAN_ROOM_HARVEST_PATH_ESCAPE: $destFull"
         }
         $destParent = Split-Path -Parent $destFull
+        if ((Test-Path -LiteralPath $destFull -PathType Leaf) -and (-not $AllowOverwriteExisting.IsPresent)) {
+            throw "CLEAN_ROOM_HARVEST_OVERWRITE_REFUSED: Target test file already exists ($destRel); pass -AllowOverwriteExisting explicitly to overwrite"
+        }
         if (-not (Test-Path -LiteralPath $destParent -PathType Container)) {
             New-Item -ItemType Directory -Path $destParent -Force | Out-Null
         }

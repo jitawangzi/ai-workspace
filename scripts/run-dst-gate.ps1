@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 <#
 .SYNOPSIS
     SOP 第四阶段单 JVM 确定性仿真平台（DST）、并发模型检查与跨服 Quint 形式化协议门禁统一入口。
@@ -61,6 +61,7 @@ function Strip-MarkdownCodeBlocks([string]$Text) {
             }
         }
     }
+    if ($inFence) { throw "DST_UNCLOSED_MARKDOWN_FENCE: Unclosed Markdown code fence detected in design contract" }
     $joined = $clean -join "`n"
     return [regex]::Replace($joined, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
 }
@@ -105,6 +106,10 @@ try {
             exit $LASTEXITCODE
         }
 
+        $defaultDstSuiteJson = Join-Path $aiRoot 'context/test-suites/dst-gate.json'
+        if (-not (Test-Path -LiteralPath $defaultDstSuiteJson -PathType Leaf)) {
+            throw "DST_GATE_EXPECTED_SUITE_MISSING: Missing required platform suite manifest: $defaultDstSuiteJson"
+        }
         $jvmParams = @{
             Project           = 'game'
             Test              = 'DeterministicSimulationPlatformTest,SwarmAndExhaustiveFaultTest,ActorEvictionAndSnapshotCompatTest'
@@ -169,15 +174,22 @@ try {
         Project = 'game'
         Test    = $suiteClass
     }
-    if ($hasSeed) {
-        $seedProps = [System.Collections.Generic.List[string]]::new()
-        $seedProps.Add("-D${replayProp}=$parsedSeed")
-        if ($replayProp -ne 'dst.seed') {
-            $seedProps.Add("-Ddst.seed=$parsedSeed")
-        }
-        Write-Host "[dst-gate] 启用单种子精确重放: $($seedProps -join ' ')"
-        $featureJvmParams['ExtraArgs'] = $seedProps.ToArray()
+    $extraProps = [System.Collections.Generic.List[string]]::new()
+    if ($null -ne $dstMeta.PSObject.Properties['defaultSeeds'] -and [int]$dstMeta.defaultSeeds -gt 0) {
+        $extraProps.Add("-Ddst.defaultSeeds=$([int]$dstMeta.defaultSeeds)")
     }
+    if ($null -ne $dstMeta.PSObject.Properties['crossRpcSeeds'] -and [int]$dstMeta.crossRpcSeeds -gt 0) {
+        $extraProps.Add("-Ddst.crossRpcSeeds=$([int]$dstMeta.crossRpcSeeds)")
+    }
+    if ($null -ne $dstMeta.PSObject.Properties['lincheckTargetClasses'] -and $null -ne $dstMeta.lincheckTargetClasses -and $dstMeta.lincheckTargetClasses.Count -gt 0) {
+        $extraProps.Add("-Ddst.lincheckTargetClasses=$($dstMeta.lincheckTargetClasses -join ',')")
+    }
+    if ($hasSeed) {
+        $extraProps.Add("-D${replayProp}=$parsedSeed")
+        if ($replayProp -ne 'dst.seed') { $extraProps.Add("-Ddst.seed=$parsedSeed") }
+        Write-Host "[dst-gate] 启用单种子精确重放: $($extraProps -join ' ')"
+    }
+    if ($extraProps.Count -gt 0) { $featureJvmParams['ExtraArgs'] = $extraProps.ToArray() }
     $global:LASTEXITCODE = 0
     & './.ai-stack/scripts/run-jvm-tests.ps1' @featureJvmParams
     if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {

@@ -30,9 +30,19 @@ if (-not (Test-Path -LiteralPath $l1Script -PathType Leaf)) {
 }
 
 $gameRoles = @('NUMERICAL_ASSET', 'CROSS_TABLE_LEGACY', 'ASYNC_VIEW_SYNC')
+$mandatoryForbiddenPattern = '(?i)(?:^|/)src/main/java/.*\.java$'
+$effectiveForbidden = [System.Collections.Generic.List[string]]::new()
+$effectiveForbidden.Add($mandatoryForbiddenPattern)
+if ($null -ne $ForbiddenContractSourcePatterns) {
+    foreach ($pat in $ForbiddenContractSourcePatterns) {
+        if (-not [string]::IsNullOrWhiteSpace($pat) -and -not $effectiveForbidden.Contains($pat)) {
+            $effectiveForbidden.Add($pat)
+        }
+    }
+}
 $forwardArgs = @{
     AllowedRoles                    = $gameRoles
-    ForbiddenContractSourcePatterns = $ForbiddenContractSourcePatterns
+    ForbiddenContractSourcePatterns = $effectiveForbidden.ToArray()
 }
 if (-not [string]::IsNullOrWhiteSpace($Feature)) { $forwardArgs.Feature = $Feature }
 if (-not [string]::IsNullOrWhiteSpace($FindingsDir)) { $forwardArgs.FindingsDir = $FindingsDir }
@@ -43,5 +53,7 @@ if ($RequireCrossModel.IsPresent) { $forwardArgs.RequireCrossModel = $true }
 if ($RequireConfirmedRedForFix.IsPresent) { $forwardArgs.RequireConfirmedRedForFix = $true }
 if ($RequireContractSources.IsPresent) { $forwardArgs.RequireContractSources = $true }
 
+$global:LASTEXITCODE = 0
 & $l1Script @forwardArgs
-exit $LASTEXITCODE
+if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+exit 0

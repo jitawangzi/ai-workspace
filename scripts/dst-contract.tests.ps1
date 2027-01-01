@@ -1,4 +1,4 @@
-﻿#requires -Version 7.0
+#requires -Version 7.0
 # 校验 TC-DST-07：Quint 形式化规约双模式门禁与 check-design-contract.ps1（dst-target / quint-spec）正反例回归。
 $ErrorActionPreference = 'Stop'
 $aiRoot = Split-Path -Parent $PSScriptRoot
@@ -247,6 +247,12 @@ $validTables
         $repoAllOut = (& pwsh -NoProfile -File $contractScript 2>&1) | Out-String
         Assert-DstCheck ($LASTEXITCODE -eq 0 -and $repoAllOut -match 'DESIGN_CONTRACT_CHECK_PASS:\s*scanned=\d+\s+strictVerified=(\d+)') "All existing repository 06_design_contract.md must remain valid: $repoAllOut"
         Assert-DstCheck ([int]$Matches[1] -ge 2) "Expected at least 2 strictVerified design contracts in repo, got $($Matches[1])"
+
+        # 5b. Batch B: Quint 不变量包含 .type / .run 成员访问不得被顶层关键字扫描误截断
+        $qMemberAccess = Join-Path $tempRoot 'member_access_type_run.qnt'
+        [IO.File]::WriteAllText($qMemberAccess, "module MemberAccessOk {`n  var order: { kind: int, run: int, type: int }`n  action init = { order' = { kind: 1, run: 1, type: 1 } }`n  action step = { order' = order }`n  val InvTypeAndRun = order.type >= 1 and order.run >= 1`n}`n", [Text.UTF8Encoding]::new($false))
+        $memOut = (& pwsh -NoProfile -File $quintScript -SpecPath $qMemberAccess -Invariants 'InvTypeAndRun' 2>&1) | Out-String
+        Assert-DstCheck ($LASTEXITCODE -eq 0 -and $memOut -match 'QUINT_CHECK_PASS') "Member access .type/.run inside Quint invariant must not truncate expression: $memOut"
 
         Write-Output "DST_CONTRACT_TESTS_PASS: malformedQuintBlocked=$malformedBlocked invalidMetadataBlocked=$invalidMetaBlocked"
     } finally {

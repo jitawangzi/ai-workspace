@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.0
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     SOP 变异反证门禁与净室 AST 隔离验证入口（支持平台自检模式与业务功能靶向反证模式）。
@@ -61,6 +61,7 @@ function Strip-MarkdownCodeBlocks([string]$Text) {
             }
         }
     }
+    if ($inFence) { throw "MUTATION_GATE_UNCLOSED_MARKDOWN_FENCE: Unclosed Markdown code fence detected in design contract" }
     $joined = $clean -join "`n"
     return [regex]::Replace($joined, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
 }
@@ -107,6 +108,10 @@ try {
 
     $isTargetedMode = (-not [string]::IsNullOrWhiteSpace($Feature)) -or (-not [string]::IsNullOrWhiteSpace($TargetClasses))
     if (-not $isTargetedMode) {
+        $defaultMutSuiteJson = Join-Path $aiRoot 'context/test-suites/mutation-gate.json'
+        if (-not (Test-Path -LiteralPath $defaultMutSuiteJson -PathType Leaf)) {
+            throw "MUTATION_GATE_EXPECTED_SUITE_MISSING: Missing required platform suite manifest: $defaultMutSuiteJson"
+        }
         & pwsh -NoProfile -File './.ai-stack/scripts/run-jvm-tests.ps1' `
             -Project 'game' `
             -Test 'MutationGatePlatformTest' `
@@ -177,6 +182,10 @@ try {
         'AI_MUTATION_GATE_MAX_MUTANTS_PER_CLASS',
         'AI_MUTATION_GATE_REPORT_PATH'
     )
+    $savedEnv = @{}
+    foreach ($ek in $envKeys) {
+        $savedEnv[$ek] = if (Test-Path -LiteralPath ("Env:\" + $ek)) { (Get-Item -LiteralPath ("Env:\" + $ek)).Value } else { $null }
+    }
     try {
         $env:AI_MUTATION_GATE_TARGET_CLASSES = $effTargets
         $env:AI_MUTATION_GATE_TEST_CLASSES = $effTests
@@ -189,12 +198,10 @@ try {
         $env:AI_MUTATION_GATE_CLEAN_ROOM_FILES = $preResolvedCleanRoomFiles
         $env:AI_MUTATION_GATE_FORBIDDEN_PACKAGES = $ForbiddenPackages
         $env:AI_MUTATION_GATE_REQUIRE_CLEAN_ROOM = $RequireCleanRoom.IsPresent.ToString().ToLowerInvariant()
-        if ($MaxMutantsPerClass -gt 0) {
-            $env:AI_MUTATION_GATE_MAX_MUTANTS_PER_CLASS = [string]$MaxMutantsPerClass
-        }
-        if (-not [string]::IsNullOrWhiteSpace($preResolvedReportPath)) {
-            $env:AI_MUTATION_GATE_REPORT_PATH = $preResolvedReportPath
-        }
+        if ($MaxMutantsPerClass -gt 0) { $env:AI_MUTATION_GATE_MAX_MUTANTS_PER_CLASS = [string]$MaxMutantsPerClass }
+        else { Remove-Item -Path 'Env:\AI_MUTATION_GATE_MAX_MUTANTS_PER_CLASS' -ErrorAction SilentlyContinue }
+        if (-not [string]::IsNullOrWhiteSpace($preResolvedReportPath)) { $env:AI_MUTATION_GATE_REPORT_PATH = $preResolvedReportPath }
+        else { Remove-Item -Path 'Env:\AI_MUTATION_GATE_REPORT_PATH' -ErrorAction SilentlyContinue }
 
         & pwsh -NoProfile -File './.ai-stack/scripts/run-jvm-tests.ps1' `
             -Project 'game' `
@@ -202,7 +209,8 @@ try {
         exit $LASTEXITCODE
     } finally {
         foreach ($ek in $envKeys) {
-            Remove-Item -Path ("Env:\" + $ek) -ErrorAction SilentlyContinue
+            if ($null -eq $savedEnv[$ek]) { Remove-Item -Path ("Env:\" + $ek) -ErrorAction SilentlyContinue }
+            else { Set-Item -Path ("Env:\" + $ek) -Value $savedEnv[$ek] }
         }
     }
 } finally {
