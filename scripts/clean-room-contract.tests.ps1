@@ -225,6 +225,47 @@ try {
     Assert-Check ($LASTEXITCODE -ne 0 -and $tamperManifestOut -match 'CLEAN_ROOM_MANIFEST_TAMPERED') "Tampered clean-room-manifest.json must be rejected by host trust seal: $tamperManifestOut"
     [IO.File]::WriteAllText($manifestFile, $origManifestText, [Text.UTF8Encoding]::new($false))
 
+    # 反例 5（R2-B）：篡改 test-sdk/* 导出文件必须被 Verify 哈希校验拦截
+    $sdkFile = Join-Path $sandboxDir 'test-sdk/InProcessAcceptanceKit.java'
+    $origSdkText = [IO.File]::ReadAllText($sdkFile, [Text.Encoding]::UTF8)
+    [IO.File]::WriteAllText($sdkFile, ($origSdkText + "`n// tampered"), [Text.UTF8Encoding]::new($false))
+    $tamperSdkOut = (& pwsh -NoProfile -File $sandboxScript -Action Verify -SandboxPath $sandboxDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $tamperSdkOut -match 'CLEAN_ROOM_EXPORTED_FILE_TAMPERED') "Tampered test-sdk file must be rejected: $tamperSdkOut"
+    [IO.File]::WriteAllText($sdkFile, $origSdkText, [Text.UTF8Encoding]::new($false))
+
+    # 反例 6（R2-B）：仅定义空方法 void assertHelper() {} 无真实断言调用必须被拦截
+    $fakeAssertMethod = Join-Path $sandboxDir 'output/cn/game/demo/FakeAssertMethodTest.java'
+    [IO.File]::WriteAllText($fakeAssertMethod, 'package cn.game.demo; public class FakeAssertMethodTest { void assertHelper() {} @org.junit.jupiter.api.Test public void t() {} }')
+    $fakeMethodOut = (& pwsh -NoProfile -File $sandboxScript -Action Verify -SandboxPath $sandboxDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $fakeMethodOut -match 'CLEAN_ROOM_VACUOUS_TEST_NO_ASSERTION') "Declaration-only void assertHelper() {} must not satisfy assertion check: $fakeMethodOut"
+    Remove-Item -LiteralPath $fakeAssertMethod -Force
+
+    # 反例 7（R2-B）：Prepare 拒绝路径穿越 -Feature；Clean 拒绝无宿主信任封印的伪造目录
+    $badFeatOut = (& pwsh -NoProfile -File $sandboxScript -Action Prepare -Feature '../escape' 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $badFeatOut -match 'CLEAN_ROOM_INVALID_FEATURE_NAME') "Path-traversal -Feature must fail Prepare: $badFeatOut"
+    $fakeCleanDir = Join-Path $tempRoot 'unsealed-sandbox'
+    New-Item -ItemType Directory -Path $fakeCleanDir -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $fakeCleanDir 'clean-room-manifest.json'), ("{`"schemaVersion`":`"1.0`",`"feature`":`"Fake`",`"sandboxRoot`":`"" + ($fakeCleanDir -replace '\\', '\\\\') + "`"}"), [Text.UTF8Encoding]::new($false))
+    $unsealedCleanOut = (& pwsh -NoProfile -File $sandboxScript -Action Clean -SandboxPath $fakeCleanDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $unsealedCleanOut -match 'CLEAN_ROOM_UNTRUSTED_MANIFEST' -and (Test-Path -LiteralPath $fakeCleanDir)) "Clean must refuse unsealed forged directory: $unsealedCleanOut"
+
+    # 反例 8（R2-B）：check-design-contract 拦截未闭合围栏、HTML 注释伪造 STM 行与空行拆离的孤立 PFS 行
+    $unclosedContract = Join-Path $tempRoot 'unclosed_06.md'
+    [IO.File]::WriteAllText($unclosedContract, ($s1ValidBody + "`n``````markdown`n# unclosed"), [Text.UTF8Encoding]::new($false))
+    $unclosedOut = (& pwsh -NoProfile -File $checkScript -ContractPath $unclosedContract -StrictStructuredTables 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $unclosedOut -match 'DESIGN_CONTRACT_UNCLOSED_MARKDOWN_FENCE') "Unclosed fence in check-design-contract must fail: $unclosedOut"
+
+    $htmlFakeStm = Join-Path $tempRoot 'html_fake_stm_06.md'
+    $htmlFakeBody = $s1ValidBody -replace '\| `STM-01`[^\r\n]+', "<!--`n| STM-01 | INIT | ShopBuy | gold>=100 | BOUGHT | 0 | BR-01 |`n-->"
+    [IO.File]::WriteAllText($htmlFakeStm, $htmlFakeBody, [Text.UTF8Encoding]::new($false))
+    $htmlFakeOut = (& pwsh -NoProfile -File $checkScript -ContractPath $htmlFakeStm -StrictStructuredTables 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $htmlFakeOut -match 'MISSING_STATE_TRANSITION_MATRIX_ROW') "HTML-commented STM row must not satisfy contract: $htmlFakeOut"
+
+    $orphanPfs = Join-Path $tempRoot 'orphan_pfs_06.md'
+    [IO.File]::WriteAllText($orphanPfs, ($s1ValidBody + "`n`n| `PFS-02` | Orphan | 定时快照 | 无 | 无 | 无 | TODO | Cbor |"), [Text.UTF8Encoding]::new($false))
+    $orphanPfsOut = (& pwsh -NoProfile -File $checkScript -ContractPath $orphanPfs -StrictStructuredTables -RequireClientSyncContract 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $orphanPfsOut -match 'INVALID_PFS_CLIENT_SYNC_CELL') "Blank-line detached orphan PFS row must fail: $orphanPfsOut"
+
     $cleanOut = (& pwsh -NoProfile -File $sandboxScript -Action Clean -SandboxPath $sandboxDir 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -eq 0 -and -not (Test-Path -LiteralPath $sandboxDir)) "Clean action should remove sandbox directory: $cleanOut"
 

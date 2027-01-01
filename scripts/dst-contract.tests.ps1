@@ -254,6 +254,23 @@ $validTables
         $memOut = (& pwsh -NoProfile -File $quintScript -SpecPath $qMemberAccess -Invariants 'InvTypeAndRun' 2>&1) | Out-String
         Assert-DstCheck ($LASTEXITCODE -eq 0 -and $memOut -match 'QUINT_CHECK_PASS') "Member access .type/.run inside Quint invariant must not truncate expression: $memOut"
 
+        # 5c. R2-B: Quint 大小写敏感、all { true } 空壳拦截、-MaxSteps<=0 拦截及 -HostRoot 兼容参数
+        $qCaseAndAll = Join-Path $tempRoot 'trivial_all.qnt'
+        [IO.File]::WriteAllText($qCaseAndAll, "module TrivialAll {`n  var x: int`n  action init = { x' = 0 }`n  action step = { x' = x }`n  val InvAll = all { true }`n}`n", [Text.UTF8Encoding]::new($false))
+        $allTrivOut = (& pwsh -NoProfile -File $quintScript -SpecPath $qCaseAndAll -Invariants 'InvAll' 2>&1) | Out-String
+        Assert-DstCheck ($LASTEXITCODE -ne 0 -and $allTrivOut -match 'QUINT_TRIVIAL_INVARIANT') "Quint 'all { true }' must be rejected as trivial: $allTrivOut"
+
+        $qLowerInv = Join-Path $tempRoot 'lower_inv.qnt'
+        [IO.File]::WriteAllText($qLowerInv, "module LowerInv {`n  var x: int`n  action init = { x' = 0 }`n  action step = { x' = x }`n  val invOnly = x >= 0`n}`n", [Text.UTF8Encoding]::new($false))
+        $lowerOut = (& pwsh -NoProfile -File $quintScript -SpecPath $qLowerInv 2>&1) | Out-String
+        Assert-DstCheck ($LASTEXITCODE -ne 0 -and $lowerOut -match 'QUINT_MISSING_INVARIANT') "Lowercase val invOnly must not satisfy case-sensitive Inv* discovery: $lowerOut"
+
+        $badStepsOut = (& pwsh -NoProfile -File $quintScript -SpecPath $formalQnt -MaxSteps 0 2>&1) | Out-String
+        Assert-DstCheck ($LASTEXITCODE -ne 0 -and $badStepsOut -match 'QUINT_INVALID_MAX_STEPS') "Non-positive -MaxSteps must fail: $badStepsOut"
+
+        $hostRootCompatOut = (& pwsh -NoProfile -File $quintScript -ContractPath $platformContract -HostRoot $hostRoot 2>&1) | Out-String
+        Assert-DstCheck ($LASTEXITCODE -eq 0 -and $hostRootCompatOut -match 'QUINT_CHECK_PASS') "check-quint-spec.ps1 must accept -HostRoot parameter cleanly: $hostRootCompatOut"
+
         Write-Output "DST_CONTRACT_TESTS_PASS: malformedQuintBlocked=$malformedBlocked invalidMetadataBlocked=$invalidMetaBlocked"
     } finally {
         if (Test-Path -LiteralPath $tempRoot) {

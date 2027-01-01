@@ -76,6 +76,16 @@ function Strip-JavaCommentsAndStrings([string]$Code) {
     $i = 0
     while ($i -lt $len) {
         $c = $Code[$i]
+        if ($c -eq [char]'"' -and ($i + 2) -lt $len -and $Code[$i + 1] -eq [char]'"' -and $Code[$i + 2] -eq [char]'"') {
+            [void]$sb.Append('""'); $i += 3
+            while ($i -lt $len) {
+                if ($Code[$i] -eq [char]'\' -and ($i + 1) -lt $len) { $i += 2; continue }
+                if ($Code[$i] -eq [char]'"' -and ($i + 2) -lt $len -and $Code[$i + 1] -eq [char]'"' -and $Code[$i + 2] -eq [char]'"') { $i += 3; break }
+                if ($Code[$i] -eq [char]"`n") { [void]$sb.Append("`n") }
+                $i++
+            }
+            continue
+        }
         if ($c -eq [char]'"') {
             [void]$sb.Append('""'); $i++
             while ($i -lt $len) {
@@ -185,7 +195,14 @@ if ($Action -eq 'Prepare') {
     if ([string]::IsNullOrWhiteSpace($Feature)) {
         throw 'CLEAN_ROOM_FEATURE_REQUIRED: -Feature <FeatureName> is mandatory for Prepare'
     }
-    $specDir = Join-Path $hostRoot ".ai-specs/features/$Feature"
+    if ($Feature -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]*$') {
+        throw "CLEAN_ROOM_INVALID_FEATURE_NAME: -Feature '$Feature' must be a single alphanumeric feature directory name without path separators"
+    }
+    $featuresRoot = [IO.Path]::GetFullPath((Join-Path $hostRoot '.ai-specs/features')).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    $specDir = [IO.Path]::GetFullPath((Join-Path $hostRoot ".ai-specs/features/$Feature"))
+    if (-not $specDir.StartsWith($featuresRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "CLEAN_ROOM_INVALID_FEATURE_PATH: resolved specDir '$specDir' escapes .ai-specs/features"
+    }
     $rulesFile = Join-Path $specDir '01_server_rules.md'
     $contractFile = Join-Path $specDir '06_design_contract.md'
     if (-not (Test-Path -LiteralPath $rulesFile -PathType Leaf)) {
@@ -396,8 +413,17 @@ if ($Action -eq 'Clean') {
         throw "CLEAN_ROOM_INVALID_MANIFEST_FOR_CLEAN: manifest sandboxRoot ('$declaredRoot') does not match target path ('$sandboxFull')"
     }
     $sealPathForClean = Get-HostSealPath -SandboxFullPath $sandboxFull
+    if (-not (Test-Path -LiteralPath $sealPathForClean -PathType Leaf)) {
+        throw "CLEAN_ROOM_UNTRUSTED_MANIFEST: Refusing to clean sandbox without host-side trust seal: $sandboxFull"
+    }
+    $sealObjForClean = Get-Content -LiteralPath $sealPathForClean -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+    $actualManifestShaForClean = Get-Sha256Lower $manifestPath
+    if ($actualManifestShaForClean -cne ([string]$sealObjForClean.manifestSha256).ToLowerInvariant()) {
+        throw "CLEAN_ROOM_MANIFEST_TAMPERED: Refusing to clean sandbox because manifest hash mismatches host trust seal: $sandboxFull"
+    }
+    Assert-NoReparsePointsInTree -RootDir $sandboxFull
     Remove-Item -LiteralPath $sandboxFull -Recurse -Force
-    if (Test-Path -LiteralPath $sealPathForClean -PathType Leaf) { Remove-Item -LiteralPath $sealPathForClean -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $sealPathForClean -Force -ErrorAction SilentlyContinue
     Write-Output "CLEAN_ROOM_CLEANED: $sandboxFull"
     exit 0
 }
@@ -426,11 +452,10 @@ function Invoke-VerifyCleanRoom([string]$RootDir, [object]$ManifestObj) {
         if (-not (Test-Path -LiteralPath $expectedFile -PathType Leaf)) {
             throw "CLEAN_ROOM_EXPORTED_FILE_MISSING: $rel"
         }
-        if ($rel.StartsWith('specs/', [System.StringComparison]::OrdinalIgnoreCase)) {
-            $actualHash = Get-Sha256Lower $expectedFile
-            if ($actualHash -cne ([string]$ef.sha256).ToLowerInvariant()) {
-                throw "CLEAN_ROOM_SPEC_TAMPERED: $rel expected=$($ef.sha256) actual=$actualHash"
-            }
+        $actualHash = Get-Sha256Lower $expectedFile
+        if ($actualHash -cne ([string]$ef.sha256).ToLowerInvariant()) {
+            $tamperCode = if ($rel.StartsWith('specs/', [System.StringComparison]::OrdinalIgnoreCase)) { 'CLEAN_ROOM_SPEC_TAMPERED' } else { 'CLEAN_ROOM_EXPORTED_FILE_TAMPERED' }
+            throw "${tamperCode}: $rel expected=$($ef.sha256) actual=$actualHash"
         }
     }
 
@@ -466,17 +491,27 @@ function Invoke-VerifyCleanRoom([string]$RootDir, [object]$ManifestObj) {
         if ($codeNoCommentsOrStrings -match '\b(?:getDeclaredField|getDeclaredFields|getDeclaredMethod|getDeclaredMethods|getDeclaredConstructor|setAccessible|trySetAccessible|privateLookupIn)\s*\(') {
             throw "CLEAN_ROOM_REFLECTION_BACKDOOR_DETECTED: $($gt.FullName)"
         }
-        if ($codeNoCommentsOrStrings -notmatch '\b(?:assert[A-Za-z0-9_]*|fail)\s*\(') {
+        $hasAssertionCall = $false
+        foreach ($am in [regex]::Matches($codeNoCommentsOrStrings, '\b(?:assert[A-Za-z0-9_]*|fail)\s*\(')) {
+            $prefixLen = [Math]::Min(64, $am.Index)
+            $prefix = $codeNoCommentsOrStrings.Substring($am.Index - $prefixLen, $prefixLen)
+            if ($prefix -match '(?:^|[\r\n;{}])\s*(?:(?:public|private|protected|static|final|abstract|default|synchronized|native)\s+)*(?:<[^{;]+>\s+)?(?:void|boolean|byte|short|char|int|long|float|double|[A-Z][A-Za-z0-9_<>\[\],?]*)\s+$') {
+                continue
+            }
+            $hasAssertionCall = $true
+            break
+        }
+        if (-not $hasAssertionCall) {
             throw "CLEAN_ROOM_VACUOUS_TEST_NO_ASSERTION: $($gt.FullName)"
         }
         foreach ($fc in $ManifestObj.forbiddenClasses) {
             $fcStr = [string]$fc
             $dot = $fcStr.LastIndexOf('.')
             $simple = if ($dot -ge 0) { $fcStr.Substring($dot + 1) } else { $fcStr }
-            if ($code -match "\bnew\s+$([regex]::Escape($simple))\s*\(") {
+            if ($codeNoCommentsOrStrings -match "\bnew\s+$([regex]::Escape($simple))\s*\(") {
                 throw "CLEAN_ROOM_DIRECT_IMPL_INSTANTIATION: new $simple(...) in $($gt.FullName)"
             }
-            if ($code -match "\b$([regex]::Escape($simple))\s*\.\s*class\b") {
+            if ($codeNoCommentsOrStrings -match "\b$([regex]::Escape($simple))\s*\.\s*class\b") {
                 throw "CLEAN_ROOM_DIRECT_IMPL_CLASS_LITERAL: $simple.class in $($gt.FullName)"
             }
         }

@@ -70,6 +70,19 @@ if (-not [string]::IsNullOrWhiteSpace($Feature) -and ($Feature -notmatch '^[A-Za
     throw "INVALID_MUTATION_FEATURE_NAME: -Feature '$Feature' must be a single alphanumeric feature directory name without path separators"
 }
 
+$hasMinScoreParam = $PSBoundParameters.ContainsKey('MinMutationScore')
+if ($hasMinScoreParam -and ([double]::IsNaN($MinMutationScore) -or [double]::IsInfinity($MinMutationScore) -or $MinMutationScore -le 0.0 -or $MinMutationScore -gt 1.0)) {
+    throw "INVALID_MUTATION_MIN_SCORE: -MinMutationScore ($MinMutationScore) must be within (0.0, 1.0]"
+}
+$hasMaxTimedOutParam = $PSBoundParameters.ContainsKey('MaxTimedOutRatio')
+if ($hasMaxTimedOutParam -and ([double]::IsNaN($MaxTimedOutRatio) -or [double]::IsInfinity($MaxTimedOutRatio) -or $MaxTimedOutRatio -le 0.0 -or $MaxTimedOutRatio -gt 1.0)) {
+    throw "INVALID_MUTATION_MAX_TIMED_OUT_RATIO: -MaxTimedOutRatio ($MaxTimedOutRatio) must be within (0.0, 1.0]"
+}
+$hasMaxMutantsParam = $PSBoundParameters.ContainsKey('MaxMutantsPerClass')
+if ($hasMaxMutantsParam -and $MaxMutantsPerClass -le 0) {
+    throw "INVALID_MUTATION_MAX_MUTANTS_PER_CLASS: -MaxMutantsPerClass ($MaxMutantsPerClass) must be > 0"
+}
+
 # 在 Push-Location $hostRoot 与进入 game/ 子模块 Surefire basedir 前按调用方 CWD 预解析相对路径
 $preResolvedCleanRoomFiles = ''
 if (-not [string]::IsNullOrWhiteSpace($CleanRoomTestFiles)) {
@@ -108,6 +121,11 @@ try {
 
     $isTargetedMode = (-not [string]::IsNullOrWhiteSpace($Feature)) -or (-not [string]::IsNullOrWhiteSpace($TargetClasses))
     if (-not $isTargetedMode) {
+        $targetedOnlyParams = @('TestClasses', 'AcceptanceModuleIds', 'TargetMethods', 'CleanRoomTestFiles', 'ForbiddenPackages', 'MinMutationScore', 'MaxTimedOutRatio', 'MaxMutantsPerClass', 'ReportPath', 'AllowCriticalSurvivors', 'RequireCleanRoom')
+        $orphanParams = @($targetedOnlyParams | Where-Object { $PSBoundParameters.ContainsKey($_) })
+        if ($orphanParams.Count -gt 0) {
+            throw "MUTATION_GATE_TARGET_REQUIRED: Targeted parameter(s) [$($orphanParams -join ', ')] require -Feature or -TargetClasses (refusing silent fallback to platform self-test)"
+        }
         $defaultMutSuiteJson = Join-Path $aiRoot 'context/test-suites/mutation-gate.json'
         if (-not (Test-Path -LiteralPath $defaultMutSuiteJson -PathType Leaf)) {
             throw "MUTATION_GATE_EXPECTED_SUITE_MISSING: Missing required platform suite manifest: $defaultMutSuiteJson"
@@ -122,8 +140,8 @@ try {
     $effTargets = $TargetClasses
     $effTests = $TestClasses
     $effModuleIds = $AcceptanceModuleIds
-    $effMinScore = if ($MinMutationScore -gt 0.0) { $MinMutationScore } else { 0.80 }
-    $effMaxTimedOutRatio = if ($MaxTimedOutRatio -gt 0.0) { $MaxTimedOutRatio } else { 0.50 }
+    $effMinScore = if ($hasMinScoreParam) { $MinMutationScore } else { 0.80 }
+    $effMaxTimedOutRatio = if ($hasMaxTimedOutParam) { $MaxTimedOutRatio } else { 0.50 }
     $effZeroCritical = (-not $AllowCriticalSurvivors.IsPresent)
 
     if (-not [string]::IsNullOrWhiteSpace($Feature)) {
@@ -155,10 +173,10 @@ try {
             if ([string]::IsNullOrWhiteSpace($effModuleIds) -and $null -ne $parsed.PSObject.Properties['acceptanceModuleIds'] -and $null -ne $parsed.acceptanceModuleIds) {
                 $effModuleIds = ($parsed.acceptanceModuleIds -join ',')
             }
-            if ($MinMutationScore -le 0.0 -and $null -ne $parsed.PSObject.Properties['minMutationScore']) {
+            if (-not $hasMinScoreParam -and $null -ne $parsed.PSObject.Properties['minMutationScore']) {
                 $effMinScore = [double]$parsed.minMutationScore
             }
-            if ($MaxTimedOutRatio -le 0.0 -and $null -ne $parsed.PSObject.Properties['maxTimedOutRatio']) {
+            if (-not $hasMaxTimedOutParam -and $null -ne $parsed.PSObject.Properties['maxTimedOutRatio']) {
                 $effMaxTimedOutRatio = [double]$parsed.maxTimedOutRatio
             }
             if (-not $AllowCriticalSurvivors.IsPresent -and $null -ne $parsed.PSObject.Properties['enforceZeroCriticalSurvivors']) {

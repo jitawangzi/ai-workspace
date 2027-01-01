@@ -162,7 +162,7 @@ try {
     Assert-Ratchet ((Get-Content -LiteralPath $jvmLog -Raw) -match 'cn\.game\.games\.net\.game\.module\.draw\.DrawQualityCageTest') 'JVM runner did not receive DrawQualityCageTest'
     Assert-Ratchet ((Get-Content -LiteralPath $mutLog -Raw) -match 'DrawQualityCage\|True') 'Mutation runner did not receive DrawQualityCage with -SkipCompile'
 
-    # 8. Batch B: replacing a mid-file blank line with code MUST be blocked (hunk oldCount>0 mid-file injection bypass)
+    # 8. R2-B: replacing a genuinely mid-file blank line with plain code MUST be blocked (not masked by @BeforeEach)
     $blankInjectLines = @(
         'package cn.game.games.net.game.module.draw;'
         'import org.junit.jupiter.api.Assertions;'
@@ -170,14 +170,14 @@ try {
         'public class DrawQualityCageTest {'
         '    @Test'
         '    public void testExistingInvariant() {'
+        ''
         '        Assertions.assertEquals(1, 1);'
         '    }'
-        ''
         '}'
     )
     [IO.File]::WriteAllText($drawCageTest, (($blankInjectLines -join "`n") + "`n"), $u)
     Invoke-GitQuiet $fakeHost @('add', 'game/src/test/java/cn/game/games/net/game/module/draw/DrawQualityCageTest.java')
-    Invoke-GitQuiet $fakeHost @('commit', '--quiet', '-m', 'add blank line before brace')
+    Invoke-GitQuiet $fakeHost @('commit', '--quiet', '-m', 'add mid-method blank line')
     $sneakyMidLines = @(
         'package cn.game.games.net.game.module.draw;'
         'import org.junit.jupiter.api.Assertions;'
@@ -185,14 +185,14 @@ try {
         'public class DrawQualityCageTest {'
         '    @Test'
         '    public void testExistingInvariant() {'
+        '        if (true) return;'
         '        Assertions.assertEquals(1, 1);'
         '    }'
-        '    @org.junit.jupiter.api.BeforeEach void killAll() { throw new org.opentest4j.TestAbortedException("skip"); }'
         '}'
     )
     [IO.File]::WriteAllText($drawCageTest, (($sneakyMidLines -join "`n") + "`n"), $u)
     $sneakyOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -PlanOnly 2>&1) | Out-String
-    Assert-Ratchet ($LASTEXITCODE -ne 0 -and $sneakyOut -match 'T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED') "Replacing mid-file blank line or injecting @BeforeEach/TestAbortedException must be blocked: $sneakyOut"
+    Assert-Ratchet ($LASTEXITCODE -ne 0 -and $sneakyOut -match 'T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED') "Replacing genuinely mid-file blank line with early return must be blocked: $sneakyOut"
     Invoke-GitQuiet $fakeHost @('checkout', '--', 'game/src/test/java/cn/game/games/net/game/module/draw/DrawQualityCageTest.java')
 
     # 9. Batch B: -BaseRef catches committed tamper on HEAD~1..HEAD
@@ -217,7 +217,37 @@ try {
     Assert-Ratchet ($LASTEXITCODE -ne 0 -and $baseRefOut -match 'T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED') "-BaseRef HEAD~1 must catch committed @BeforeEach injection: $baseRefOut"
     Invoke-GitQuiet $fakeHost @('reset', '--hard', 'HEAD~1')
 
-    Write-Output 'T2_CAGE_RATCHET_TESTS_PASS: checks=9'
+    # 10. R2-B: -ChangedFiles '.ai-specs/...' preserves leading dot and blocks locked contract tampering
+    $changedSpecOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -PlanOnly -ChangedFiles '.ai-specs/features/DrawQualityCage/06_design_contract.md' 2>&1) | Out-String
+    Assert-Ratchet ($LASTEXITCODE -ne 0 -and $changedSpecOut -match 'T2_RATCHET_LOCKED_CONTRACT_MODIFIED') "-ChangedFiles .ai-specs/... must preserve leading dot and enforce contract lock: $changedSpecOut"
+
+    # 11. R2-B: cross-line @\nBeforeEach, @RegisterExtension, and static { at tail MUST be blocked
+    $crossLineTail = @(
+        'package cn.game.games.net.game.module.draw;'
+        'import org.junit.jupiter.api.Assertions;'
+        'import org.junit.jupiter.api.Test;'
+        'public class DrawQualityCageTest {'
+        '    @Test'
+        '    public void testExistingInvariant() {'
+        ''
+        '        Assertions.assertEquals(1, 1);'
+        '    }'
+        '    @'
+        '    org.junit.jupiter.api.BeforeEach'
+        '    void sneakCrossLine() {}'
+        '}'
+    )
+    [IO.File]::WriteAllText($drawCageTest, (($crossLineTail -join "`n") + "`n"), $u)
+    $crossLineOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -PlanOnly 2>&1) | Out-String
+    Assert-Ratchet ($LASTEXITCODE -ne 0 -and $crossLineOut -match 'T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED') "Cross-line @\nBeforeEach must be blocked: $crossLineOut"
+
+    $staticInitTail = ($blankInjectLines[0..($blankInjectLines.Count - 2)] + @('    static {', '    }', '}')) -join "`n"
+    [IO.File]::WriteAllText($drawCageTest, ($staticInitTail + "`n"), $u)
+    $staticInitOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -PlanOnly 2>&1) | Out-String
+    Assert-Ratchet ($LASTEXITCODE -ne 0 -and $staticInitOut -match 'T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED') "Appending static initializer block must be blocked: $staticInitOut"
+    Invoke-GitQuiet $fakeHost @('checkout', '--', 'game/src/test/java/cn/game/games/net/game/module/draw/DrawQualityCageTest.java')
+
+    Write-Output 'T2_CAGE_RATCHET_TESTS_PASS: checks=11'
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

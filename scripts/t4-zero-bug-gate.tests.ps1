@@ -309,7 +309,14 @@ int a = 1;
     $bothPlanOut = (& pwsh -NoProfile -File $gateScript -ContractPath $bothDstQuintFile -PlanOnly 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -eq 0 -and $bothPlanOut -match 'gates=arch-guard,mutation-gate,stateful-pbt,dst-gate,quint-spec,exploit-gate') "When both dst-target and quint-spec exist, both gates must be planned: $bothPlanOut"
 
-    Write-Output 'T4_ZERO_BUG_GATE_TESTS_PASS: checks=20'
+    # 21. R2-B: run-mutation-gate 拒绝孤立靶向参数与负阈值
+    $orphanMutOut = (& pwsh -NoProfile -File $mutScript -TestClasses 'cn.game.DemoTest' -SkipCompile 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $orphanMutOut -match 'MUTATION_GATE_TARGET_REQUIRED') "Orphan -TestClasses without -Feature/-TargetClasses must fail-closed: $orphanMutOut"
+
+    $negScoreMutOut = (& pwsh -NoProfile -File $mutScript -TargetClasses 'cn.game.Demo' -MinMutationScore -0.5 -SkipCompile 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $negScoreMutOut -match 'INVALID_MUTATION_MIN_SCORE') "Negative -MinMutationScore must fail-closed: $negScoreMutOut"
+
+    Write-Output 'T4_ZERO_BUG_GATE_TESTS_PASS: checks=21'
 } finally {
     $env:AI_SOP_SPEC_DIR = $savedSpecDir
     if (Test-Path -LiteralPath $tempRoot) {

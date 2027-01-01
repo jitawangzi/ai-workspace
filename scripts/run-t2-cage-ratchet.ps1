@@ -36,7 +36,7 @@ if ($AllowAuthorizedContractChange.IsPresent) {
 
 function Normalize-RelPath([string]$RawPath) {
     if ([string]::IsNullOrWhiteSpace($RawPath)) { return '' }
-    return ($RawPath.Trim().Trim('"') -replace '\\', '/').TrimStart('./')
+    return (($RawPath.Trim().Trim('"') -replace '\\', '/') -replace '^(?:\./)+', '').TrimStart('/')
 }
 
 $effectiveBaseRef = if ([string]::IsNullOrWhiteSpace($BaseRef)) { 'HEAD' } else { $BaseRef.Trim() }
@@ -53,7 +53,7 @@ function Get-GitChangedEntries([string]$GitDir, [string]$Prefix = '', [string]$R
     $seenKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
     if ($Ref -ne 'HEAD') {
-        $diffNameStatus = @(& git -C $GitDir diff --name-status $Ref -- 2>&1)
+        $diffNameStatus = @(& git -C $GitDir -c core.quotepath=false diff --name-status $Ref -- 2>&1)
         if ($LASTEXITCODE -ne 0) {
             throw "T2_RATCHET_GIT_COMMAND_FAILED: git diff --name-status $Ref failed in '$GitDir' (exit=$LASTEXITCODE): $($diffNameStatus -join ' ')"
         }
@@ -81,7 +81,7 @@ function Get-GitChangedEntries([string]$GitDir, [string]$Prefix = '', [string]$R
         }
     }
 
-    $porcelain = @(& git -C $GitDir status --porcelain=v1 -uall 2>&1)
+    $porcelain = @(& git -C $GitDir -c core.quotepath=false status --porcelain=v1 -uall 2>&1)
     if ($LASTEXITCODE -ne 0) {
         throw "T2_RATCHET_GIT_COMMAND_FAILED: git status --porcelain=v1 failed in '$GitDir' (exit=$LASTEXITCODE): $($porcelain -join ' ')"
     }
@@ -109,6 +109,11 @@ function Get-GitChangedEntries([string]$GitDir, [string]$Prefix = '', [string]$R
     return $entries
 }
 
+$specsRef = if ($effectiveBaseRef -ne 'HEAD' -and (Test-Path -LiteralPath (Join-Path $effectiveSpecsRoot '.git'))) {
+    & git -C $effectiveSpecsRoot rev-parse --verify --quiet $effectiveBaseRef 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { $effectiveBaseRef } else { 'HEAD' }
+} else { 'HEAD' }
+
 $changeEntries = [System.Collections.Generic.List[pscustomobject]]::new()
 if ($null -ne $ChangedFiles -and $ChangedFiles.Count -gt 0) {
     foreach ($cf in $ChangedFiles) {
@@ -125,23 +130,36 @@ if ($null -ne $ChangedFiles -and $ChangedFiles.Count -gt 0) {
     }
 } else {
     foreach ($e in (Get-GitChangedEntries -GitDir $effectiveHostRoot -Prefix '' -Ref $effectiveBaseRef)) { $changeEntries.Add($e) }
-    $specsRef = if ($effectiveBaseRef -ne 'HEAD' -and (Test-Path -LiteralPath (Join-Path $effectiveSpecsRoot '.git'))) {
-        & git -C $effectiveSpecsRoot rev-parse --verify --quiet $effectiveBaseRef 2>$null | Out-Null
-        if ($LASTEXITCODE -eq 0) { $effectiveBaseRef } else { 'HEAD' }
-    } else { 'HEAD' }
     foreach ($se in (Get-GitChangedEntries -GitDir $effectiveSpecsRoot -Prefix '.ai-specs/' -Ref $specsRef)) { $changeEntries.Add($se) }
 }
 
-$protectedTestPattern = '(?i)(?:QualityCageTest|ExploitRegressionTest|ExploitTest|AcceptanceSuite|StatefulPbtTest|ArchitectureGuardSuiteTest|RuntimeArchitectureGuardTest|ClientViewOraclePlatformTest|Wave5RuntimeSelfHealingTest|ZeroBugKitHostBridgeTest|MutationGatePlatformTest|ExploitRedTeamPlatformTest|DeterministicSimulationPlatformTest|SwarmAndExhaustiveFaultTest|ActorEvictionAndSnapshotCompatTest)\.java$'
-$skipOrAbortPattern = '@(?:org\.junit\.jupiter\.api\.)?Disabled\b|\bAssumptions\.(?:assume|abort)\b|\b(?:TestAbortedException|AssumptionViolatedException)\b'
-$lifecycleHookPattern = '@(?:org\.junit\.jupiter\.api\.)?(?:BeforeEach|BeforeAll|AfterEach|AfterAll)\b'
+$protectedTestPattern = '(?i)(?:QualityCageTest|ExploitRegressionTest|ExploitTest|AcceptanceSuite|StatefulPbtTest|StatefulPropertyPlatformTest|ModuleAcceptancePlatformTest|ArchitectureGuardSuiteTest|RuntimeArchitectureGuardTest|ClientViewOraclePlatformTest|Wave5RuntimeSelfHealingTest|ZeroBugKitHostBridgeTest|ZeroBugBatchCEngineRegressionTest|ZeroBugBatchDDstAndCompatRegressionTest|ZeroBugR2RuntimeGuardRegressionTest|MutationGatePlatformTest|ExploitRedTeamPlatformTest|DeterministicSimulationPlatformTest|SwarmAndExhaustiveFaultTest|ActorEvictionAndSnapshotCompatTest)\.java$'
+$skipOrAbortPattern = '@\s*(?:org\.junit\.jupiter\.api\.)?Disabled\b|\bAssumptions\s*\.\s*(?:assume|abort)\b|\b(?:TestAbortedException|AssumptionViolatedException)\b'
+$lifecycleHookPattern = '@\s*(?:org\.junit\.jupiter\.api\.)?(?:BeforeEach|BeforeAll|AfterEach|AfterAll)\b|@\s*(?:org\.junit\.jupiter\.api\.extension\.)?RegisterExtension\b'
+$initBlockPattern = '(?m)^\s*(?:static\s*)?\{\s*$'
+
+function Assert-AddedHunkClean([System.Collections.Generic.List[string]]$AddedLines, [string]$RelPath) {
+    if ($AddedLines.Count -eq 0) { return }
+    $rawBlock = $AddedLines -join "`n"
+    if ($rawBlock -match $initBlockPattern) {
+        throw "T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED: 严禁向既有铁笼/平台守卫回归测试追加 static/实例初始化块以防劫持既有断言 ($RelPath)"
+    }
+    $compact = [regex]::Replace($rawBlock, '//[^\r\n]*', ' ')
+    $compact = [regex]::Replace($compact, '(?s)/\*.*?\*/', ' ')
+    if ($compact -match $skipOrAbortPattern) {
+        throw "T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED: 严禁向既有铁笼/平台守卫回归测试注入 @Disabled、Assumptions 或 TestAbortedException 跳过逻辑 ($RelPath)"
+    }
+    if ($compact -match $lifecycleHookPattern) {
+        throw "T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED: 严禁向既有铁笼/平台守卫回归测试追加 @BeforeEach/@BeforeAll/@AfterEach/@AfterAll/@RegisterExtension 生命周期钩子以防全局劫持既有断言 ($RelPath)"
+    }
+}
 
 if (-not $AllowAuthorizedContractChange.IsPresent) {
     foreach ($entry in $changeEntries) {
         $p = $entry.Path
         $st = $entry.Status
         if ($p -match $protectedTestPattern) {
-            $entryRef = if ($entry.GitRoot -eq $effectiveHostRoot) { $effectiveBaseRef } else { 'HEAD' }
+            $entryRef = if ($entry.GitRoot -eq $effectiveHostRoot) { $effectiveBaseRef } else { $specsRef }
             $existedInBase = Test-GitPathExistsAtRef -GitDir $entry.GitRoot -Ref $entryRef -RepoRelPath $entry.RepoRelPath
             if ((-not $existedInBase) -and ($st -in @('??', 'A', 'AM'))) {
                 $fullNew = Join-Path $entry.GitRoot $entry.RepoRelPath
@@ -166,16 +184,19 @@ if (-not $AllowAuthorizedContractChange.IsPresent) {
                         break
                     }
                 }
-                $diffLines = @(& git -C $entry.GitRoot diff -U0 $entryRef -- $entry.RepoRelPath 2>&1)
+                $diffLines = @(& git -C $entry.GitRoot -c core.quotepath=false diff -U0 $entryRef -- $entry.RepoRelPath 2>&1)
                 if ($LASTEXITCODE -ne 0) {
                     throw "T2_RATCHET_GIT_COMMAND_FAILED: git diff -U0 $entryRef -- $($entry.RepoRelPath) failed (exit=$LASTEXITCODE): $($diffLines -join ' ')"
                 }
                 $currentHunkOldStart = 0
                 $currentHunkOldCount = 0
                 $inMidFileHunk = $false
+                $hunkAdded = [System.Collections.Generic.List[string]]::new()
                 foreach ($dl in $diffLines) {
                     if ($dl.StartsWith('---') -or $dl.StartsWith('+++')) { continue }
                     if ($dl -match '^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@') {
+                        Assert-AddedHunkClean -AddedLines $hunkAdded -RelPath $p
+                        $hunkAdded.Clear()
                         $currentHunkOldStart = [int]$Matches[1]
                         $currentHunkOldCount = if ([string]::IsNullOrEmpty($Matches[2])) { 1 } else { [int]$Matches[2] }
                         $inMidFileHunk = ($lastContentLineInHead -gt 0 -and $currentHunkOldStart -lt $lastContentLineInHead)
@@ -185,29 +206,27 @@ if (-not $AllowAuthorizedContractChange.IsPresent) {
                         continue
                     }
                     if ($dl.StartsWith('+')) {
-                        $addedTrimmed = $dl.Substring(1).Trim()
+                        $addedLine = $dl.Substring(1)
+                        $addedTrimmed = $addedLine.Trim()
+                        $hunkAdded.Add($addedLine)
                         if ($inMidFileHunk -and -not [string]::IsNullOrWhiteSpace($addedTrimmed) -and $addedTrimmed -ne '}') {
                             throw "T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED: 严禁通过替换中间空行或右花括号向既有铁笼/平台守卫测试中间行注入代码 ('$addedTrimmed', line=$currentHunkOldStart < tail=$lastContentLineInHead in $p)；新增 @Test 请追加至类末尾"
                         }
-                        if ($addedTrimmed -match $skipOrAbortPattern) {
-                            throw "T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED: 严禁向既有铁笼/平台守卫回归测试注入 @Disabled、Assumptions 或 TestAbortedException 跳过逻辑 ($p)"
-                        }
-                        if ($addedTrimmed -match $lifecycleHookPattern) {
-                            throw "T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED: 严禁向既有铁笼/平台守卫回归测试追加 @BeforeEach/@BeforeAll/@AfterEach/@AfterAll 生命周期钩子以防全局劫持既有断言 ($p)"
-                        }
                     } elseif ($dl.StartsWith('-')) {
                         $removedCode = $dl.Substring(1).Trim()
-                        if (-not [string]::IsNullOrWhiteSpace($removedCode) -and $removedCode -ne '}') {
+                        $isTailClosingBrace = (-not $inMidFileHunk) -and ($removedCode -eq '}')
+                        if (-not [string]::IsNullOrWhiteSpace($removedCode) -and -not $isTailClosingBrace) {
                             throw "T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED: 检测到既有铁笼/平台守卫回归测试行被删改或削弱断言 ('$removedCode' in $p)；若确属合法需求变更，请显式传入 -AllowAuthorizedContractChange -ChangeReason"
                         }
                     }
                 }
+                Assert-AddedHunkClean -AddedLines $hunkAdded -RelPath $p
             } else {
                 throw "T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED: 非 Git 跟踪环境下检测到既有铁笼/平台守卫测试文件变更 ($p)"
             }
         }
         if ($p -match '(?i)(?:^|/)06_design_contract\.md$') {
-            $contractRef = if ($entry.GitRoot -eq $effectiveHostRoot) { $effectiveBaseRef } else { 'HEAD' }
+            $contractRef = if ($entry.GitRoot -eq $effectiveHostRoot) { $effectiveBaseRef } else { $specsRef }
             $contractTrackedInBase = Test-GitPathExistsAtRef -GitDir $entry.GitRoot -Ref $contractRef -RepoRelPath $entry.RepoRelPath
             if ($contractTrackedInBase -or ($st -notin @('??', 'A', 'AM'))) {
                 throw "T2_RATCHET_LOCKED_CONTRACT_MODIFIED: 检测到已签字锁定的设计契约被修改 ($p)；常规 Bug 修复严禁篡改契约迁就代码，确属需求变更请传入 -AllowAuthorizedContractChange -ChangeReason"
@@ -245,12 +264,33 @@ if ($moduleToCageSuites.ContainsKey('shop')) {
     Add-ModuleSuiteMapping -ModuleKey 'shop' -SuiteFqcn 'cn.game.games.core.guard.view.ClientViewOraclePlatformTest'
 }
 
+function Strip-RatchetMarkdownCode([string]$Text) {
+    $lines = $Text -split "`r?`n"
+    $clean = [System.Collections.Generic.List[string]]::new()
+    $inFence = $false; $fenceChar = ''; $fenceLen = 0
+    foreach ($line in $lines) {
+        if (-not $inFence) {
+            if ($line -match '^\s{0,3}(`{3,}|~{3,})(.*)$') {
+                $marker = $Matches[1]; $info = $Matches[2]
+                if ($marker[0] -eq '`' -and $info.Contains('`')) { $clean.Add($line); continue }
+                $inFence = $true; $fenceChar = [string]$marker[0]; $fenceLen = $marker.Length; continue
+            }
+            $clean.Add($line)
+        } else {
+            if ($line -match ('^\s{0,3}' + [regex]::Escape($fenceChar) + '{' + $fenceLen + ',}\s*$')) {
+                $inFence = $false; $fenceChar = ''; $fenceLen = 0
+            }
+        }
+    }
+    return [regex]::Replace(($clean -join "`n"), '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
+}
+
 $classToMutationFeatures = @{}
 $featuresDir = Join-Path $effectiveSpecsRoot 'features'
 if (Test-Path -LiteralPath $featuresDir -PathType Container) {
     foreach ($cf in (Get-ChildItem -LiteralPath $featuresDir -Recurse -File -Filter '06_design_contract.md' -ErrorAction SilentlyContinue)) {
         $featureName = Split-Path -Leaf (Split-Path -Parent $cf.FullName)
-        $rawContract = [IO.File]::ReadAllText($cf.FullName, [Text.Encoding]::UTF8)
+        $rawContract = Strip-RatchetMarkdownCode -Text ([IO.File]::ReadAllText($cf.FullName, [Text.Encoding]::UTF8))
         $m = [regex]::Match($rawContract, '<!--\s*mutation-target:\s*(\{[^\r\n]*?\})\s*-->')
         if ($m.Success) {
             try {

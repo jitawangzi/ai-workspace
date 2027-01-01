@@ -20,14 +20,21 @@ param(
     [string[]]$SpecPath = @(),
     [string[]]$Invariants = @(),
     [string]$ContractPath = '',
+    [string]$HostRoot = '',
     [switch]$RequireCli,
     [int]$MaxSteps = 20,
     [int]$MaxSamples = 1000
 )
 
 $ErrorActionPreference = 'Stop'
+if ($MaxSteps -le 0) {
+    throw "QUINT_INVALID_MAX_STEPS: -MaxSteps ($MaxSteps) must be > 0"
+}
+if ($MaxSamples -le 0) {
+    throw "QUINT_INVALID_MAX_SAMPLES: -MaxSamples ($MaxSamples) must be > 0"
+}
 $aiRoot = Split-Path -Parent $PSScriptRoot
-$hostRoot = Split-Path -Parent $aiRoot
+$hostRoot = if ([string]::IsNullOrWhiteSpace($HostRoot)) { Split-Path -Parent $aiRoot } else { [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($HostRoot)) }
 
 function Strip-MarkdownCodeBlocks([string]$Text) {
     $lines = $Text -split "`r?`n"
@@ -215,7 +222,9 @@ function Extract-TopLevelQuintVals([string]$Code) {
             $tokens.Add([pscustomobject]@{ Kind = 'IDENT'; Text = $word; Start = $start; End = $i; Brace = $braceDepth; Paren = $parenDepth; Bracket = $bracketDepth })
             continue
         }
-        if ($ch -eq [char]'=' -and (($i + 1) -ge $len -or ($Code[$i + 1] -ne [char]'=' -and $Code[$i + 1] -ne [char]'>'))) {
+        $prevCh = if ($i -gt 0) { $Code[$i - 1] } else { [char]0 }
+        $isCompoundEq = ($prevCh -eq [char]'=' -or $prevCh -eq [char]'!' -or $prevCh -eq [char]'<' -or $prevCh -eq [char]'>')
+        if ($ch -eq [char]'=' -and (-not $isCompoundEq) -and (($i + 1) -ge $len -or ($Code[$i + 1] -ne [char]'=' -and $Code[$i + 1] -ne [char]'>'))) {
             $tokens.Add([pscustomobject]@{ Kind = 'ASSIGN'; Text = '='; Start = $i; End = $i + 1; Brace = $braceDepth; Paren = $parenDepth; Bracket = $bracketDepth })
             $i++
             continue
@@ -224,7 +233,7 @@ function Extract-TopLevelQuintVals([string]$Code) {
         $i++
     }
 
-    $result = @{}
+    $result = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
     $tCount = $tokens.Count
     for ($idx = 0; $idx -lt $tCount; $idx++) {
         $tok = $tokens[$idx]
@@ -310,7 +319,7 @@ function Test-TrivialQuintInvariantExpr([string]$Expr) {
 
     # 2. 纯字面量与布尔/比较运算符构成的常量表达式（不引用任何状态变量）
     # 剥离所有合法布尔关键字与数字/比较符号后若不含任何状态变量标识符，则必为无状态依赖空壳恒真/恒假
-    $withoutKeywords = [regex]::Replace($cur, '\b(?:true|false|not|and|or|implies|iff)\b', ' ')
+    $withoutKeywords = [regex]::Replace($cur, '\b(?:true|false|not|and|or|implies|iff|all|any|Set|List|Map|Tup|Rec)\b', ' ')
     $withoutNumbers = [regex]::Replace($withoutKeywords, '\b\d+\b', ' ')
     $remainingIdents = [regex]::Matches($withoutNumbers, '[A-Za-z_][A-Za-z0-9_]*')
     if ($remainingIdents.Count -eq 0) {
@@ -360,7 +369,7 @@ function Assert-StaticQuintSpec([string]$FilePath, [string[]]$RequiredInvariants
         }
     } else {
         foreach ($k in ($declaredVals.Keys | Sort-Object)) {
-            if ($k -like 'Inv*') {
+            if ($k -clike 'Inv*') {
                 $invsToVerify.Add($k)
             }
         }

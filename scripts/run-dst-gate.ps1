@@ -4,7 +4,7 @@
     SOP 第四阶段单 JVM 确定性仿真平台（DST）、并发模型检查与跨服 Quint 形式化协议门禁统一入口。
 .DESCRIPTION
     1. 无参默认模式（SOP Profile `dst-gate`）：先全量编译生产代码，再通过 `.ai-stack/scripts/run-jvm-tests.ps1`
-       运行 `DeterministicSimulationPlatformTest` 并逐方法核对 `test-suites/dst-gate.json`，随后校验平台
+       运行 `DeterministicSimulationPlatformTest`、`SwarmAndExhaustiveFaultTest`、`ActorEvictionAndSnapshotCompatTest` 与 `ZeroBugBatchDDstAndCompatRegressionTest` 并逐方法核对 `test-suites/dst-gate.json`，随后校验平台
        `06_design_contract.md` 的 `dst-target`/`quint-spec` 与跨服形式化规约 `.qnt`；
     2. 一键单种子精确重放：传入 `-Seed <64位整型>` 时自动透传 `-Ddst.replay.seed=<Seed>`（或目标契约声明的 `replayProperty`）；
     3. 业务特性模式：传入 `-Feature <FeatureName>` 时解析 `.ai-specs/features/<FeatureName>/06_design_contract.md` 中的

@@ -38,5 +38,16 @@
   "cn.game.games.core.guard.host.ZeroBugKitHostBridgeTest#testHostAdaptersImplementZeroBugKitSpiNatively",
   "cn.game.games.core.guard.host.ZeroBugKitHostBridgeTest#testHostSemanticsJsonDrivesConfigurableBytecodeGuardScanner",
   "cn.game.games.core.guard.host.ZeroBugKitHostBridgeTest#testZeroBugKitSwarmMutatorBridgedToHostSwarmAdapter",
-  "cn.game.games.core.guard.host.ZeroBugKitHostBridgeTest#testZeroBugKitExhaustiveFaultAndActorEvictionOnHost"
+  "cn.game.games.core.guard.host.ZeroBugKitHostBridgeTest#testZeroBugKitExhaustiveFaultAndActorEvictionOnHost",
+  "cn.game.games.core.guard.ZeroBugBatchCEngineRegressionTest#testCleanRoomBlocksDecoyImportModuleGetterZeroExecLambdaNullTautologyAndFindField",
+  "cn.game.games.core.guard.ZeroBugBatchCEngineRegressionTest#testWatchdogTeardownPauseSuppressesCheckDeadlineWhilePreservingTimedOutLatch",
+  "cn.game.games.core.guard.ZeroBugBatchCEngineRegressionTest#testConfigEconomicArbitrageMultiOutputBundleCrossShopCycle",
+  "cn.game.games.core.guard.ZeroBugBatchCEngineRegressionTest#testHostStandaloneTableSimStoreStrictInsertUpdateBeforeSaveAndSelectByPk",
+  "cn.game.games.core.guard.ZeroBugBatchCEngineRegressionTest#testViewFieldLivenessHandlesOptionalBitSetEnumDefaultAndByteArrayTransitions",
+  "cn.game.games.core.guard.ZeroBugBatchCEngineRegressionTest#testHostInventoryViewHelperDoesNotDoubleAddExpWhenExpLevelPushPresent",
+  "cn.game.games.core.guard.ZeroBugR2RuntimeGuardRegressionTest#testSuccessPathStandaloneAuditUsesOriginalBeforeBaselineNotFailedBaseline",
+  "cn.game.games.core.guard.ZeroBugR2RuntimeGuardRegressionTest#testRndControlledDoubleDoesNotStealIntQueueAndFloatStrictlyLessThanOne",
+  "cn.game.games.core.guard.ZeroBugR2RuntimeGuardRegressionTest#testDaoCurrentThreadWriteEpochTracksAllWriteEntryPoints",
+  "cn.game.games.core.guard.ZeroBugR2RuntimeGuardRegressionTest#testCrossHandlerNestedCaughtExceptionBubblesAndMasksSensitiveMessage",
+  "cn.game.games.core.guard.ZeroBugR2RuntimeGuardRegressionTest#testGuardOpsUnfreezeResetsStaleLogoutingFlagAndFlightExportMetadataConsistent"
 ]

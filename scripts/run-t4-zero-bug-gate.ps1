@@ -194,10 +194,11 @@ if ($null -ne $mutationTarget.PSObject.Properties['maxTimedOutRatio'] -and $null
     throw "T4_GATE_MAX_TIMED_OUT_RATIO_TOO_HIGH: T4 门禁要求 mutation-target.maxTimedOutRatio <= 0.50，当前值=$($mutationTarget.maxTimedOutRatio) ($resolvedContractPath)"
 }
 
-# 3. 扫描 STM-* 与 PFS-* 数据行特征（支持粗体/斜体/反引号格式），防止状态机/跨周期或跨服/异步锁玩法遗漏对应门禁声明
+# 3. 扫描 STM-* 与 PFS-* 数据行特征（支持粗体/斜体/反引号格式，剥离 HTML 注释防止注释伪造），防止状态机/跨周期或跨服/异步锁玩法遗漏对应门禁声明
 $stmRows = [System.Collections.Generic.List[string]]::new()
 $pfsRows = [System.Collections.Generic.List[string]]::new()
-foreach ($ln in $unFencedLines) {
+$unFencedNoHtml = [regex]::Replace(($unFencedLines -join "`n"), '(?s)<!--.*?-->', '')
+foreach ($ln in ($unFencedNoHtml -split "`r?`n")) {
     if ($ln -match '^\s*\|\s*(?:[*_~`]+\s*)?STM-\d+(?:\s*[*_~`]+)?(?:\s+[^|\r\n]+)?\s*\|') {
         $stmRows.Add($ln)
     } elseif ($ln -match '^\s*\|\s*(?:[*_~`]+\s*)?PFS-\d+(?:\s*[*_~`]+)?(?:\s+[^|\r\n]+)?\s*\|') {

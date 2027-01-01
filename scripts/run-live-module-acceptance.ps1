@@ -69,14 +69,33 @@ function Resolve-AcceptanceTargetFromSpec {
     $rawLines = [System.IO.File]::ReadLines($contractPath)
     $cleanLines = [System.Collections.Generic.List[string]]::new()
     $inFence = $false
+    $fenceChar = ''
+    $fenceLen = 0
     foreach ($line in $rawLines) {
-        if ($line -match '^\s*(```|~~~)') {
-            $inFence = -not $inFence
-            continue
-        }
         if (-not $inFence) {
+            if ($line -match '^\s{0,3}(`{3,}|~{3,})(.*)$') {
+                $marker = $Matches[1]
+                $info = $Matches[2]
+                if ($marker[0] -eq '`' -and $info.Contains('`')) {
+                    $cleanLines.Add($line)
+                    continue
+                }
+                $inFence = $true
+                $fenceChar = [string]$marker[0]
+                $fenceLen = $marker.Length
+                continue
+            }
             $cleanLines.Add($line)
+        } else {
+            if ($line -match ('^\s{0,3}' + [regex]::Escape($fenceChar) + '{' + $fenceLen + ',}\s*$')) {
+                $inFence = $false
+                $fenceChar = ''
+                $fenceLen = 0
+            }
         }
+    }
+    if ($inFence) {
+        throw "LIVE_ACCEPTANCE_UNCLOSED_MARKDOWN_FENCE: '$contractPath' 存在未闭合的 Markdown 代码围栏。"
     }
     $content = $cleanLines -join "`n"
     $content = [regex]::Replace($content, '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
@@ -84,7 +103,7 @@ function Resolve-AcceptanceTargetFromSpec {
     if ($allMatches.Count -gt 1) {
         throw "LIVE_ACCEPTANCE_TARGET_DUPLICATE: '$contractPath' 中存在 $($allMatches.Count) 个 acceptance-target 注释块，仅允许声明 1 个。"
     }
-    $match = [regex]::Match($content, '<!--\s*acceptance-target:\s*(\{[^\r\n]*\})\s*-->')
+    $match = [regex]::Match($content, '<!--\s*acceptance-target:\s*(\{[^\r\n]*?\})\s*-->')
     if (-not $match.Success) {
         throw "LIVE_ACCEPTANCE_TARGET_BLOCK_MISSING: '$contractPath' 中未声明单行 <!-- acceptance-target: {`"moduleIds`":[...],`"expectedPanelFiles`":[...],`"includeLogin`":false} --> 块。"
     }

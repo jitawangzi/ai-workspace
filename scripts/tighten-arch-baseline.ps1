@@ -29,7 +29,7 @@ try {
         '-Dexec.classpathScope=test',
         '-Dexec.cleanupDaemonThreads=false',
         '-Dexec.mainClass=cn.game.games.core.guard.arch.FrozenBaselineStore',
-        "-Dexec.args=$hostRoot"
+        "-Dexec.args=`"$hostRoot`""
     )
     & mvn @mvnArgs
     exit $LASTEXITCODE
