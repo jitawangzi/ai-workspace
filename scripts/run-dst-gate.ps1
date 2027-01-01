@@ -112,7 +112,7 @@ try {
         }
         $jvmParams = @{
             Project           = 'game'
-            Test              = 'DeterministicSimulationPlatformTest,SwarmAndExhaustiveFaultTest,ActorEvictionAndSnapshotCompatTest'
+            Test              = 'DeterministicSimulationPlatformTest,SwarmAndExhaustiveFaultTest,ActorEvictionAndSnapshotCompatTest,ZeroBugBatchDDstAndCompatRegressionTest'
             ExpectedTestsFile = './.ai-workspace/context/test-suites/dst-gate.json'
         }
         if ($hasSeed) {

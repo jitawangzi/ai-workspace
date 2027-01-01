@@ -15,5 +15,11 @@
   "cn.game.games.core.dst.ActorEvictionAndSnapshotCompatTest#testEvictPlayerDuringInFlightCallbackFencedDropsStaleCallbackCleanly",
   "cn.game.games.core.dst.ActorEvictionAndSnapshotCompatTest#testRealSandboxPlayerEvictionViaHostActorScopeAdapterIsolatesOldInstance",
   "cn.game.games.core.dst.ActorEvictionAndSnapshotCompatTest#testHistoricalSnapshotCorpusBackwardCompatibilityPasses",
-  "cn.game.games.core.dst.ActorEvictionAndSnapshotCompatTest#testCorruptedAndIncompatibleSnapshotsDetectedAsBackwardCompatBroken"
+  "cn.game.games.core.dst.ActorEvictionAndSnapshotCompatTest#testCorruptedAndIncompatibleSnapshotsDetectedAsBackwardCompatBroken",
+  "cn.game.games.core.dst.ZeroBugBatchDDstAndCompatRegressionTest#testAsyncCallbackContextPropagationAcrossRpcLockDaoAndSave",
+  "cn.game.games.core.dst.ZeroBugBatchDDstAndCompatRegressionTest#testCrossNodeSameActorLockContentionWakesUpOnRelease",
+  "cn.game.games.core.dst.ZeroBugBatchDDstAndCompatRegressionTest#testRpcAsyncRemoteFutureCrashBroadcastSyncTimeoutAndMutableNumberIsolation",
+  "cn.game.games.core.dst.ZeroBugBatchDDstAndCompatRegressionTest#testAwaitDeadlineAgainstClockJumpCrashTwoPhaseLockDrainAndSimSchedulerBridge",
+  "cn.game.games.core.dst.ZeroBugBatchDDstAndCompatRegressionTest#testSnapshotCompatVerifierFailClosedOnMissingSemanticsAndSupportsMultiModuleCheck",
+  "cn.game.games.core.dst.ZeroBugBatchDDstAndCompatRegressionTest#testConcurrencyHarnessNoLeakInvariantPriorityAndRealJvmDeadlockDetection"
 ]
