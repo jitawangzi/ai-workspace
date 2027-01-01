@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
     SOP 第四阶段单 JVM 确定性仿真平台（DST）、并发模型检查与跨服 Quint 形式化协议门禁统一入口。
@@ -17,6 +17,8 @@
     强制要求本机安装可执行 `quint` CLI，缺失时按 Fail-Closed 非零失败退出。
 .PARAMETER SkipCompile
     跳过前置 `mvn -B '-DskipTests' compile`（仅用于已刚刚完成生产编译的快速本地重放）。
+.PARAMETER SkipQuint
+    跳过末尾 `check-quint-spec.ps1` 校验（默认 `$false` 保证单跑不漏检；供 `run-t4-zero-bug-gate.ps1` 已有独立 Quint 门禁步骤时传入以避免重复执行）。
 #>
 [CmdletBinding()]
 param(
@@ -24,7 +26,8 @@ param(
     [string]$Feature = '',
     [string]$ContractPath = '',
     [switch]$RequireCli,
-    [switch]$SkipCompile
+    [switch]$SkipCompile,
+    [switch]$SkipQuint
 )
 
 $ErrorActionPreference = 'Stop'
@@ -125,17 +128,19 @@ try {
             exit $LASTEXITCODE
         }
 
-        $quintArgs = @(
-            '-NoProfile',
-            '-File', './.ai-workspace/scripts/check-quint-spec.ps1',
-            '-ContractPath', $contractPath
-        )
-        if ($RequireCli.IsPresent) {
-            $quintArgs += '-RequireCli'
-        }
-        & pwsh @quintArgs
-        if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
+        if (-not $SkipQuint.IsPresent) {
+            $quintArgs = @(
+                '-NoProfile',
+                '-File', './.ai-workspace/scripts/check-quint-spec.ps1',
+                '-ContractPath', $contractPath
+            )
+            if ($RequireCli.IsPresent) {
+                $quintArgs += '-RequireCli'
+            }
+            & pwsh @quintArgs
+            if ($LASTEXITCODE -ne 0) {
+                exit $LASTEXITCODE
+            }
         }
 
         Write-Output "DST_GATE_PASS: mode=platform seed=$(if ($hasSeed) { $parsedSeed } else { 'ALL' })"
@@ -197,7 +202,7 @@ try {
     }
 
     $quintMatch = [regex]::Match($stripped, '(?s)<!--\s*quint-spec:(.*?)-->')
-    if ($quintMatch.Success) {
+    if ($quintMatch.Success -and -not $SkipQuint.IsPresent) {
         $quintArgs = @(
             '-NoProfile',
             '-File', './.ai-workspace/scripts/check-quint-spec.ps1',

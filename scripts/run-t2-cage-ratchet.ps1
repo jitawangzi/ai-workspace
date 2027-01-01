@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 <#
 .SYNOPSIS
     T2/T1 日常迭代与 Bug 修复的「存量质量铁笼防退化棘轮 + 回归测试防篡改」门禁（t2-cage-ratchet）。
@@ -57,7 +57,9 @@ function Get-GitChangedEntries([string]$GitDir, [string]$Prefix = '', [string]$R
         if ($LASTEXITCODE -ne 0) {
             throw "T2_RATCHET_GIT_COMMAND_FAILED: git diff --name-status $Ref failed in '$GitDir' (exit=$LASTEXITCODE): $($diffNameStatus -join ' ')"
         }
-        foreach ($dline in $diffNameStatus) {
+        foreach ($rawDline in $diffNameStatus) {
+            if ($rawDline -is [System.Management.Automation.ErrorRecord]) { continue }
+            $dline = [string]$rawDline
             if ([string]::IsNullOrWhiteSpace($dline)) { continue }
             $parts = $dline -split "`t"
             if ($parts.Count -lt 2) { continue }
@@ -85,7 +87,9 @@ function Get-GitChangedEntries([string]$GitDir, [string]$Prefix = '', [string]$R
     if ($LASTEXITCODE -ne 0) {
         throw "T2_RATCHET_GIT_COMMAND_FAILED: git status --porcelain=v1 failed in '$GitDir' (exit=$LASTEXITCODE): $($porcelain -join ' ')"
     }
-    foreach ($line in $porcelain) {
+    foreach ($rawLine in $porcelain) {
+        if ($rawLine -is [System.Management.Automation.ErrorRecord]) { continue }
+        $line = [string]$rawLine
         if ([string]::IsNullOrWhiteSpace($line) -or $line.Length -lt 4) { continue }
         $xy = $line.Substring(0, 2)
         $rest = $line.Substring(3).Trim()
@@ -176,6 +180,7 @@ if (-not $AllowAuthorizedContractChange.IsPresent) {
                 if ($LASTEXITCODE -ne 0) {
                     throw "T2_RATCHET_GIT_COMMAND_FAILED: git show ${entryRef}:$($entry.RepoRelPath) failed (exit=$LASTEXITCODE): $($headLines -join ' ')"
                 }
+                $headLines = @($headLines | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { [string]$_ })
                 $lastContentLineInHead = 0
                 for ($hi = $headLines.Count - 1; $hi -ge 0; $hi--) {
                     $ht = $headLines[$hi].Trim()
@@ -192,7 +197,9 @@ if (-not $AllowAuthorizedContractChange.IsPresent) {
                 $currentHunkOldCount = 0
                 $inMidFileHunk = $false
                 $hunkAdded = [System.Collections.Generic.List[string]]::new()
-                foreach ($dl in $diffLines) {
+                foreach ($rawDl in $diffLines) {
+                    if ($rawDl -is [System.Management.Automation.ErrorRecord]) { continue }
+                    $dl = [string]$rawDl
                     if ($dl.StartsWith('---') -or $dl.StartsWith('+++')) { continue }
                     if ($dl -match '^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@') {
                         Assert-AddedHunkClean -AddedLines $hunkAdded -RelPath $p

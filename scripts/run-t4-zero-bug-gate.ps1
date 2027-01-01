@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 <#
 .SYNOPSIS
     SOP T4 引擎级动态分级零缺陷聚合门禁（t4-zero-bug-gate）。
@@ -363,6 +363,9 @@ try {
         }
         if ($RequireQuintCli.IsPresent) {
             $dstArgs += '-RequireCli'
+        }
+        if ($null -ne $quintSpec) {
+            $dstArgs += '-SkipQuint'
         }
         Write-Host "[t4-zero-bug-gate] [4] 执行 dst-gate: feature=$featureName..."
         & pwsh @dstArgs

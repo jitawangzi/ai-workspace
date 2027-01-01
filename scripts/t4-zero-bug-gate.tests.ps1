@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # 校验 T4 动态分级零缺陷聚合门禁（run-t4-zero-bug-gate.ps1）的契约特征强绑、Fail-Closed 拦截与模拟全链执行正反例。
 $ErrorActionPreference = 'Stop'
 $aiRoot = Split-Path -Parent $PSScriptRoot
@@ -316,7 +316,23 @@ int a = 1;
     $negScoreMutOut = (& pwsh -NoProfile -File $mutScript -TargetClasses 'cn.game.Demo' -MinMutationScore -0.5 -SkipCompile 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0 -and $negScoreMutOut -match 'INVALID_MUTATION_MIN_SCORE') "Negative -MinMutationScore must fail-closed: $negScoreMutOut"
 
-    Write-Output 'T4_ZERO_BUG_GATE_TESTS_PASS: checks=21'
+    # 22. R2-Tradeoffs P2-9: dst-target 与 quint-spec 同在时，run-t4-zero-bug-gate 向 run-dst-gate 传入 -SkipQuint 且 check-quint-spec 仅执行一次
+    Remove-Item -LiteralPath $callLogPath -Force -ErrorAction SilentlyContinue
+    & $writeMock 'run-arch-guard.ps1' 'ARCH' 0
+    & $writeMock 'run-mutation-gate.ps1' 'MUTATION' 0
+    & $writeMock 'run-stateful-pbt.ps1' 'PBT' 0
+    & $writeMock 'run-dst-gate.ps1' 'DST' 0
+    & $writeMock 'check-quint-spec.ps1' 'QUINT' 0
+    & $writeMock 'run-exploit-gate.ps1' 'EXPLOIT' 0
+    $bothRunOut = (& pwsh -NoProfile -File $gateScript -ContractPath $bothDstQuintFile -SkipCompile -ScriptsDir $mockScriptsDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -eq 0 -and $bothRunOut -match 'T4_ZERO_BUG_GATE_PASS:') "Both DST and Quint T4 gate run should pass: $bothRunOut"
+    $bothCalls = @(Get-Content -LiteralPath $callLogPath)
+    $dstCallLine = ($bothCalls | Where-Object { $_ -match '^DST\|' } | Select-Object -First 1)
+    $quintCallLines = @($bothCalls | Where-Object { $_ -match '^QUINT\|' })
+    Assert-Check ($dstCallLine -match '-SkipQuint') "run-t4-zero-bug-gate must pass -SkipQuint to run-dst-gate when quint-spec is present: $dstCallLine"
+    Assert-Check ($quintCallLines.Count -eq 1) "check-quint-spec must be invoked exactly once when both dst-target and quint-spec exist, got $($quintCallLines.Count)"
+
+    Write-Output 'T4_ZERO_BUG_GATE_TESTS_PASS: checks=22'
 } finally {
     $env:AI_SOP_SPEC_DIR = $savedSpecDir
     if (Test-Path -LiteralPath $tempRoot) {
