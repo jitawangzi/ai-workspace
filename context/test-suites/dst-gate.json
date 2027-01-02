@@ -32,5 +32,10 @@
   "cn.game.games.core.dst.ZeroBugR3DstAndCompatRegressionTest#testD4High03TwoPhaseDrainCompletesRemainingTasksBeforeThrowingInvariant",
   "cn.game.games.core.dst.ZeroBugR3DstAndCompatRegressionTest#testD4Medium01UnregisteredNodeContextPreservesExplicitNodeIdWithoutDefaultFallback",
   "cn.game.games.core.dst.ZeroBugR3DstAndCompatRegressionTest#testD4Low01TimedRFutureGetRethrowsCancellationExceptionDirectly",
-  "cn.game.games.core.dst.ZeroBugR3DstAndCompatRegressionTest#testD4Low02SnapshotCompatFallbackPathRejectsEmptyMapAndMismatchedModuleKeys"
+  "cn.game.games.core.dst.ZeroBugR3DstAndCompatRegressionTest#testD4Low02SnapshotCompatFallbackPathRejectsEmptyMapAndMismatchedModuleKeys",
+  "cn.game.games.core.dst.ZeroBugR4DstAndCompatRegressionTest#testD4High01TwoPhaseCrashCancelsSaveAndLockTimersInPhase1BeforeCallbacks",
+  "cn.game.games.core.dst.ZeroBugR4DstAndCompatRegressionTest#testD4Med01RpcLocalRejectNotTrackedInPendingByTargetNode",
+  "cn.game.games.core.dst.ZeroBugR4DstAndCompatRegressionTest#testD4Med02SnapshotCompatRejectsDuplicateTraversalByteLengthAndFractionalSemantics",
+  "cn.game.games.core.dst.ZeroBugR4DstAndCompatRegressionTest#testD4Med03TwoPhaseCrashDrainPrioritizesVmeOverInvariantAndPreservesSuppressed",
+  "cn.game.games.core.dst.ZeroBugR4DstAndCompatRegressionTest#testD4Low01TimedRFutureAwaitFastPathRethrowsInvariantError"
 ]

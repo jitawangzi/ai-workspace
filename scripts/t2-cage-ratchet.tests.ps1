@@ -270,9 +270,52 @@ try {
     [IO.File]::WriteAllText($newRegTest, "package cn.game.games.core.guard;`n@org.junit.jupiter.api.Disabled`npublic class ZeroBugR99RegressionTest {}`n", $u)
     $realDisRegOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -PlanOnly 2>&1) | Out-String
     Assert-Ratchet ($LASTEXITCODE -ne 0 -and $realDisRegOut -match 'T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED') "Real @Disabled in new ZeroBug*RegressionTest must be blocked: $realDisRegOut"
+
+    # 15. R4 D5-HIGH-01: string literal containing "/*" must NOT swallow subsequent @Disabled; @EnabledIfSystemProperty must be blocked
+    $strCommentBypass = @(
+        'package cn.game.games.core.guard;'
+        'public class ZeroBugR99RegressionTest {'
+        '    String decoy = "/*";'
+        '    @org.junit.jupiter.api.Disabled'
+        '    void skipped() {}'
+        '    String end = "*/";'
+        '}'
+    ) -join "`n"
+    [IO.File]::WriteAllText($newRegTest, ($strCommentBypass + "`n"), $u)
+    $strBypassOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -PlanOnly 2>&1) | Out-String
+    Assert-Ratchet ($LASTEXITCODE -ne 0 -and $strBypassOut -match 'T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED') "String literal /* must not hide @Disabled: $strBypassOut"
+
+    $condSkipTest = @(
+        'package cn.game.games.core.guard;'
+        'public class ZeroBugR99RegressionTest {'
+        '    @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "never", matches = "1")'
+        '    void condSkipped() {}'
+        '}'
+    ) -join "`n"
+    [IO.File]::WriteAllText($newRegTest, ($condSkipTest + "`n"), $u)
+    $condSkipOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -PlanOnly 2>&1) | Out-String
+    Assert-Ratchet ($LASTEXITCODE -ne 0 -and $condSkipOut -match 'T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED') "Conditional @EnabledIfSystemProperty must be blocked: $condSkipOut"
     Remove-Item -LiteralPath $newRegTest -Force
 
-    Write-Output 'T2_CAGE_RATCHET_TESTS_PASS: checks=14'
+    # 16. R4 D5-MED-01: non-HEAD -BaseRef with a newly committed clean ZeroBug*RegressionTest further edited in working tree must NOT duplicate as A+M
+    $newCleanReg = Join-Path $fakeHost 'game/src/test/java/cn/game/games/core/guard/ZeroBugR98RegressionTest.java'
+    [IO.File]::WriteAllText($newCleanReg, "package cn.game.games.core.guard;`nimport org.junit.jupiter.api.Test;`npublic class ZeroBugR98RegressionTest { @Test void a() {} }`n", $u)
+    Invoke-GitQuiet $fakeHost @('add', 'game/src/test/java/cn/game/games/core/guard/ZeroBugR98RegressionTest.java')
+    Invoke-GitQuiet $fakeHost @('commit', '--quiet', '-m', 'add clean new regression test')
+    [IO.File]::WriteAllText($newCleanReg, "package cn.game.games.core.guard;`nimport org.junit.jupiter.api.Test;`npublic class ZeroBugR98RegressionTest { @Test void a() {} @Test void b() {} }`n", $u)
+    $nonHeadNewEditOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -BaseRef 'HEAD~1' -PlanOnly 2>&1) | Out-String
+    Assert-Ratchet ($LASTEXITCODE -eq 0 -and $nonHeadNewEditOut -match 'T2_CAGE_RATCHET_PLAN_READY') "Non-HEAD -BaseRef new file edited in working tree should pass without A+M duplication: $nonHeadNewEditOut"
+    Invoke-GitQuiet $fakeHost @('reset', '--hard', 'HEAD~1')
+
+    # 17. R4 D5-LOW-05: unclosed markdown code fence in 06_design_contract.md must fail closed
+    $drawContract = Join-Path $fakeSpecs 'features/DrawQualityCage/06_design_contract.md'
+    $origContract = [IO.File]::ReadAllText($drawContract, $u)
+    [IO.File]::WriteAllText($drawContract, ($origContract + "`n``````text`nunclosed fence`n"), $u)
+    $unclosedFenceOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -PlanOnly -ChangedFiles 'game/src/main/java/cn/game/games/net/game/module/draw/DrawHandler.java' 2>&1) | Out-String
+    Assert-Ratchet ($LASTEXITCODE -ne 0 -and $unclosedFenceOut -match 'T2_RATCHET_UNCLOSED_MARKDOWN_FENCE') "Unclosed markdown fence must throw T2_RATCHET_UNCLOSED_MARKDOWN_FENCE: $unclosedFenceOut"
+    [IO.File]::WriteAllText($drawContract, $origContract, $u)
+
+    Write-Output 'T2_CAGE_RATCHET_TESTS_PASS: checks=17'
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

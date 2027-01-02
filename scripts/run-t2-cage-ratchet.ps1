@@ -50,7 +50,7 @@ function Test-GitPathExistsAtRef([string]$GitDir, [string]$Ref, [string]$RepoRel
 function Get-GitChangedEntries([string]$GitDir, [string]$Prefix = '', [string]$Ref = 'HEAD') {
     $entries = [System.Collections.Generic.List[pscustomobject]]::new()
     if (-not (Test-Path -LiteralPath (Join-Path $GitDir '.git'))) { return $entries }
-    $seenKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $seenRels = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
     if ($Ref -ne 'HEAD') {
         $diffNameStatus = @(& git -C $GitDir -c core.quotepath=false diff --name-status $Ref -- 2>&1)
@@ -67,16 +67,16 @@ function Get-GitChangedEntries([string]$GitDir, [string]$Prefix = '', [string]$R
             if ($stRaw.StartsWith('R') -and $parts.Count -ge 3) {
                 $oldRel = Normalize-RelPath $parts[1]
                 $newRel = Normalize-RelPath $parts[2]
-                if ($seenKeys.Add("R|$oldRel")) {
+                if ($seenRels.Add($oldRel)) {
                     $entries.Add([pscustomobject]@{ Status = 'R'; Path = (Normalize-RelPath ($Prefix + $oldRel)); GitRoot = $GitDir; RepoRelPath = $oldRel })
                 }
-                if ($seenKeys.Add("A|$newRel")) {
+                if ($seenRels.Add($newRel)) {
                     $entries.Add([pscustomobject]@{ Status = 'A'; Path = (Normalize-RelPath ($Prefix + $newRel)); GitRoot = $GitDir; RepoRelPath = $newRel })
                 }
             } else {
                 $rel = Normalize-RelPath $parts[1]
                 $st = $stRaw.Substring(0, 1)
-                if ($seenKeys.Add("$st|$rel")) {
+                if ($seenRels.Add($rel)) {
                     $entries.Add([pscustomobject]@{ Status = $st; Path = (Normalize-RelPath ($Prefix + $rel)); GitRoot = $GitDir; RepoRelPath = $rel })
                 }
             }
@@ -92,20 +92,21 @@ function Get-GitChangedEntries([string]$GitDir, [string]$Prefix = '', [string]$R
         $line = [string]$rawLine
         if ([string]::IsNullOrWhiteSpace($line) -or $line.Length -lt 4) { continue }
         $xy = $line.Substring(0, 2)
+        if ($Ref -ne 'HEAD' -and $xy -ne '??') { continue }
         $rest = $line.Substring(3).Trim()
         if ($rest -match '^(.*?)\s+->\s+(.*)$') {
             $oldRel = Normalize-RelPath $Matches[1]
             $newRel = Normalize-RelPath $Matches[2]
-            if ($seenKeys.Add("R|$oldRel")) {
+            if ($seenRels.Add($oldRel)) {
                 $entries.Add([pscustomobject]@{ Status = 'R'; Path = (Normalize-RelPath ($Prefix + $oldRel)); GitRoot = $GitDir; RepoRelPath = $oldRel })
             }
-            if ($seenKeys.Add("A|$newRel")) {
+            if ($seenRels.Add($newRel)) {
                 $entries.Add([pscustomobject]@{ Status = 'A'; Path = (Normalize-RelPath ($Prefix + $newRel)); GitRoot = $GitDir; RepoRelPath = $newRel })
             }
         } else {
             $rel = Normalize-RelPath $rest
             $st = $xy.Trim()
-            if ($seenKeys.Add("$st|$rel")) {
+            if ($seenRels.Add($rel)) {
                 $entries.Add([pscustomobject]@{ Status = $st; Path = (Normalize-RelPath ($Prefix + $rel)); GitRoot = $GitDir; RepoRelPath = $rel })
             }
         }
@@ -138,13 +139,98 @@ if ($null -ne $ChangedFiles -and $ChangedFiles.Count -gt 0) {
 }
 
 $protectedTestPattern = '(?i)(?:QualityCageTest|ExploitRegressionTest|ExploitTest|AcceptanceSuite|StatefulPbtTest|StatefulPropertyPlatformTest|ModuleAcceptancePlatformTest|ArchitectureGuardSuiteTest|RuntimeArchitectureGuardTest|ClientViewOraclePlatformTest|Wave5RuntimeSelfHealingTest|ZeroBugKitHostBridgeTest|ZeroBug[A-Za-z0-9_]*RegressionTest|MutationGatePlatformTest|ExploitRedTeamPlatformTest|DeterministicSimulationPlatformTest|SwarmAndExhaustiveFaultTest|ActorEvictionAndSnapshotCompatTest)\.java$'
-$skipOrAbortPattern = '@\s*(?:org\.junit\.jupiter\.api\.)?Disabled\b|\bAssumptions\s*\.\s*(?:assume|abort)\b|\b(?:TestAbortedException|AssumptionViolatedException)\b'
+$skipOrAbortPattern = '@\s*(?:org\.junit\.jupiter\.api\.)?Disabled\b|@\s*(?:org\.junit\.jupiter\.api\.condition\.)?(?:Disabled|Enabled)(?:If|On|For)[A-Za-z]*\b|\bAssumptions\s*\.\s*(?:assume|abort)\b|\b(?:TestAbortedException|AssumptionViolatedException)\b'
 $lifecycleHookPattern = '@\s*(?:org\.junit\.jupiter\.api\.)?(?:BeforeEach|BeforeAll|AfterEach|AfterAll)\b|@\s*(?:org\.junit\.jupiter\.api\.extension\.)?RegisterExtension\b'
 $initBlockPattern = '(?m)^\s*(?:static\s*)?\{'
 
 function Strip-JavaComments([string]$Code) {
-    $noLine = [regex]::Replace($Code, '//[^\r\n]*', ' ')
-    return [regex]::Replace($noLine, '(?s)/\*.*?\*/', ' ')
+    if ([string]::IsNullOrEmpty($Code)) { return $Code }
+    $sb = [System.Text.StringBuilder]::new($Code.Length)
+    $len = $Code.Length
+    $i = 0
+    $inLineComment = $false
+    $inBlockComment = $false
+    $inString = $false
+    $inTextBlock = $false
+    $inChar = $false
+    while ($i -lt $len) {
+        $ch = $Code[$i]
+        $next = if (($i + 1) -lt $len) { $Code[$i + 1] } else { [char]0 }
+        if ($inLineComment) {
+            if ($ch -eq "`r" -or $ch -eq "`n") {
+                $inLineComment = $false
+                [void]$sb.Append($ch)
+            }
+            $i++
+            continue
+        }
+        if ($inBlockComment) {
+            if ($ch -eq '*' -and $next -eq '/') {
+                $inBlockComment = $false
+                [void]$sb.Append(' ')
+                $i += 2
+            } else {
+                if ($ch -eq "`r" -or $ch -eq "`n") { [void]$sb.Append($ch) }
+                $i++
+            }
+            continue
+        }
+        if ($inTextBlock) {
+            if ($ch -eq '\' -and ($i + 1) -lt $len) {
+                [void]$sb.Append($ch); [void]$sb.Append($next); $i += 2; continue
+            }
+            if ($ch -eq '"' -and ($i + 2) -lt $len -and $Code[$i + 1] -eq '"' -and $Code[$i + 2] -eq '"') {
+                $inTextBlock = $false
+                [void]$sb.Append('"""')
+                $i += 3
+                continue
+            }
+            [void]$sb.Append($ch); $i++; continue
+        }
+        if ($inString) {
+            if ($ch -eq '\' -and ($i + 1) -lt $len) {
+                [void]$sb.Append($ch); [void]$sb.Append($next); $i += 2; continue
+            }
+            if ($ch -eq '"') { $inString = $false }
+            [void]$sb.Append($ch); $i++; continue
+        }
+        if ($inChar) {
+            if ($ch -eq '\' -and ($i + 1) -lt $len) {
+                [void]$sb.Append($ch); [void]$sb.Append($next); $i += 2; continue
+            }
+            if ($ch -eq "'") { $inChar = $false }
+            [void]$sb.Append($ch); $i++; continue
+        }
+        if ($ch -eq '/' -and $next -eq '/') {
+            $inLineComment = $true
+            [void]$sb.Append(' ')
+            $i += 2
+            continue
+        }
+        if ($ch -eq '/' -and $next -eq '*') {
+            $inBlockComment = $true
+            [void]$sb.Append(' ')
+            $i += 2
+            continue
+        }
+        if ($ch -eq '"' -and ($i + 2) -lt $len -and $Code[$i + 1] -eq '"' -and $Code[$i + 2] -eq '"') {
+            $inTextBlock = $true
+            [void]$sb.Append('"""')
+            $i += 3
+            continue
+        }
+        if ($ch -eq '"') {
+            $inString = $true
+            [void]$sb.Append($ch); $i++; continue
+        }
+        if ($ch -eq "'") {
+            $inChar = $true
+            [void]$sb.Append($ch); $i++; continue
+        }
+        [void]$sb.Append($ch)
+        $i++
+    }
+    return $sb.ToString()
 }
 
 function Assert-AddedHunkClean([System.Collections.Generic.List[string]]$AddedLines, [string]$RelPath) {
@@ -292,6 +378,9 @@ function Strip-RatchetMarkdownCode([string]$Text) {
                 $inFence = $false; $fenceChar = ''; $fenceLen = 0
             }
         }
+    }
+    if ($inFence) {
+        throw 'T2_RATCHET_UNCLOSED_MARKDOWN_FENCE: 检测到未闭合的 Markdown 代码围栏，拒绝静默吞没后续契约元数据'
     }
     return [regex]::Replace(($clean -join "`n"), '(?<!`)(`+)(?!`)(?:[^`\r\n]+|(?!\1(?!`))(?>`+))*?(?<!`)\1(?!`)', '')
 }

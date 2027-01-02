@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
     在真实服务器集群环境 (GameServer + CrossServer + LoginServer) 中运行一个或多个模块的双轨自动化验收套件。
@@ -624,6 +624,15 @@ try {
         }
         if (-not $report.clusterTopology -or -not $report.clusterTopology.liveServerRuntime -or -not $report.clusterTopology.ready) {
             $moduleIssues.Add("clusterTopology.liveServerRuntime=$($report.clusterTopology.liveServerRuntime), ready=$($report.clusterTopology.ready)")
+        }
+        if ($report.PSObject.Properties.Name -contains 'hasUncoveredBranches' -and [bool]$report.hasUncoveredBranches) {
+            $moduleIssues.Add("hasUncoveredBranches=true")
+        }
+        if ($report.PSObject.Properties.Name -contains 'matrixEmpty' -and [bool]$report.matrixEmpty -and $Mode -ne 'CONTRACT') {
+            $moduleIssues.Add("matrixEmpty=true")
+        }
+        if (-not $AllowWarnings -and $report.PSObject.Properties.Name -contains 'strictSuccess' -and -not [bool]$report.strictSuccess) {
+            $moduleIssues.Add("strictSuccess=$($report.strictSuccess)")
         }
         if (-not $AllowWarnings -and $report.warnings) {
             $blockingWarnings = @($report.warnings | Where-Object { [string]$_ -match $blockingWarningPattern })
