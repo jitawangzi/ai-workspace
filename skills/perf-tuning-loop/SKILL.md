@@ -159,6 +159,9 @@ description: 面向本 Java 游戏服务端的自主「场景与测量工具选�
 - B 类问题不使用静态预授权清单，也**不得因未获确认就自动跳过高优 B 类、转而改低收益 A 类边角**；等待答复期间，仅可先处理预期收益同量级（≥ 3σ 可测）的 A 类候选。
 - 低优先级 B 类候选记入 `state.json.pendingDecisions`，在 Phase 7 报告中列出，永不自动实施。
 - **边界模糊原则**：不确定是“历史疏漏”还是“刻意取舍”，一律按 B 类处理。
+- **与 `project-goals` / `design-principles` 及 `empirical-research` 协同校准**：
+  - 拟定候选方案与推荐选项时，必须先对照 [project-goals.md](../../context/project-goals.md)（SLO 预算与 `1MiB/4MiB` 快照红线）和 [design-principles.md](../../context/design-principles.md)（`DP-01`～`DP-06` 偏序天平）：凡命中已明确授权的无损等价项（如静态不可变配表预建只读 `Map` 索引消除线性扫描 `DP-03`）按 A 类推进；涉及改变对外时效/日志/并发边界的 B 类项（如跨服公共读接口加 `3~10s` 本地短 TTL 缓存 `DP-02`），直接引用对应 `DP-*` 条款作为向开发者确认时的首选推荐依据；
+  - 若动刀前对候选数据结构、序列化或缓存的微观收益存疑，优先按 [empirical-research](../../../.ai-sop/skills/empirical-research/SKILL.md) 编写 M3 `*PerfBenchmark` 微探针先在本地证伪，过滤掉收益低于噪声带或撑爆单 CCU 内存预算的方案。
 
 ---
 

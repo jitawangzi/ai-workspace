@@ -75,7 +75,7 @@ if ($Mode -eq 'Syntax') {
     Assert-Contract (Test-Path -LiteralPath (Join-Path $aiRoot 'templates/gm-panel-starter.html.txt') -PathType Leaf) 'Missing GM panel starter template: templates/gm-panel-starter.html.txt'
     Assert-Contract (Test-Path -LiteralPath (Join-Path $aiRoot 'templates/design-contract-starter.md') -PathType Leaf) 'Missing executable design contract starter template: templates/design-contract-starter.md'
     Assert-Contract (Test-Path -LiteralPath (Join-Path $aiRoot 'templates/audit-evidence-card.template.json') -PathType Leaf) 'Missing audit evidence card template: templates/audit-evidence-card.template.json'
-    foreach ($relative in @('project-summary.md', 'coding-style.md', 'business-logic-pattern.md', 'project-tooling.md', 'defect-checkpoints.md', 'logic-audit-game-server.md', 'ai-coding.md', 'client-test.md', 'config-rules.md', 'proto-rules.md', 'business-patterns/condition-system.md', 'project-policy.json')) {
+    foreach ($relative in @('project-summary.md', 'project-goals.md', 'design-principles.md', 'coding-style.md', 'business-logic-pattern.md', 'project-tooling.md', 'defect-checkpoints.md', 'logic-audit-game-server.md', 'ai-coding.md', 'client-test.md', 'config-rules.md', 'proto-rules.md', 'business-patterns/condition-system.md', 'project-policy.json')) {
         Assert-Contract (Test-Path -LiteralPath (Join-Path $aiRoot "context/$relative") -PathType Leaf) "Host context asset missing: $relative"
     }
 
@@ -187,6 +187,19 @@ if ($Mode -eq 'Syntax') {
                         Write-Output "INFO: skipped absent external sibling link in $($document.Name): $link"
                         continue
                     }
+                    $isUngeneratedCodegen = $false
+                    foreach ($genRel in @('protocol/src/main/java/cn/game/protocol/generated', 'protocol/src/main/java/cn/game/protocol/protobuf')) {
+                        $genRoot = [IO.Path]::GetFullPath((Join-Path $hostRoot $genRel))
+                        $genPrefix = $genRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+                        if ((-not (Test-Path -LiteralPath $genRoot)) -and $candidatePath.StartsWith($genPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                            $isUngeneratedCodegen = $true
+                            break
+                        }
+                    }
+                    if ($isUngeneratedCodegen) {
+                        Write-Output "INFO: skipped ungenerated protocol codegen link in $($document.Name): $link"
+                        continue
+                    }
                 }
                 Assert-Contract (Test-Path -LiteralPath $candidatePath) "Broken link in $($document.FullName): $link"
                 $targetPath = (Get-Item -LiteralPath $candidatePath).FullName
@@ -207,6 +220,12 @@ if ($Mode -eq 'Syntax') {
 
     $defects = [IO.File]::ReadAllText((Join-Path $aiRoot 'context/defect-checkpoints.md'))
     Assert-Contract ($defects.Contains('.ai-stack/rules/defect-catalog.md') -and $defects.Contains('LAZY_RESET_UNPERSISTED') -and $defects.Contains('CborSnappyUtil')) 'Host defect-checkpoints.md must map L2 defect-catalog.md to host classes'
+
+    $principles = [IO.File]::ReadAllText((Join-Path $aiRoot 'context/design-principles.md'))
+    Assert-Contract ($principles.Contains('.ai-stack/rules/tradeoff-rubric.md') -and $principles.Contains('DP-01')) 'Host design-principles.md must inherit L2 .ai-stack/rules/tradeoff-rubric.md'
+
+    $goals = [IO.File]::ReadAllText((Join-Path $aiRoot 'context/project-goals.md'))
+    Assert-Contract ($goals.Contains('PaymentCapacityMonitor') -and $goals.Contains('1 MiB') -and $goals.Contains('4 MiB')) 'Host project-goals.md snapshot thresholds must align with PaymentCapacityMonitor'
 
     $contextText = (Get-ChildItem -LiteralPath (Join-Path $aiRoot 'context') -Recurse -File -Filter '*.md' | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
     Assert-Contract ($contextText -notmatch 'com\.joyfort|AirParam|ServerEntrance|updateAirData|AbsSinglePlayerModelMongoDao|AirExcelConfig|air_test_protocol\.jsp') 'Reference-project APIs leaked into active context'
@@ -251,7 +270,7 @@ if ($Mode -eq 'Syntax') {
     Assert-Contract ($hostPolicy.vcsDeliveryPolicy -and $hostPolicy.vcsDeliveryPolicy.hostCode -in @('manual', 'local-commit-only', 'auto-push')) 'Host project-policy.json must declare a valid vcsDeliveryPolicy.hostCode'
 
     # 5. context-meta 新鲜度与锚点 Git 过期软提醒（适配平铺 .ai-specs 与 .ai-stack，支持多行头）
-    foreach ($name in @('project-summary.md', 'coding-style.md', 'business-logic-pattern.md', 'project-tooling.md', 'defect-checkpoints.md')) {
+    foreach ($name in @('project-summary.md', 'project-goals.md', 'design-principles.md', 'coding-style.md', 'business-logic-pattern.md', 'project-tooling.md', 'defect-checkpoints.md')) {
         $coreHead = ((Get-Content -LiteralPath (Join-Path $aiRoot "context/$name") -TotalCount 8) -join "`n")
         $metaInner = if ($coreHead -match '^\s*<!--\s*context-meta\s+([\s\S]+?)\s*-->') { $Matches[1] } else { '' }
         $hasMeta = (-not [string]::IsNullOrEmpty($metaInner)) -and ($metaInner -match '\breviewedAt:') -and ($metaInner -match '\bexpiresAt:')

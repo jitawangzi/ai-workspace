@@ -1,11 +1,11 @@
-<!-- context-meta owner:jitawangzi reviewedAt:2026-12-29 expiresAt:2027-06 -->
+<!-- context-meta owner:jitawangzi reviewedAt:2027-01-02 expiresAt:2027-07 -->
 # 共享项目知识索引（AI 开发唯一知识真源 / SSOT）
 
 本目录保存本 Java 游戏服务端面向 AI 开发的领域知识、架构约束、模块地图与实战配方。
 
 - **边界铁律（AI-First SSOT / 三层平铺）**：
   - **`.ai-sop/`（L1）** = 跨项目通用流程引擎（宿主根 [AGENTS.md](../../AGENTS.md)；默认 T2，人工指定优先；T1/T2 无独立审核，T3/T4 按引擎规范执行，其中 T4 额外强制宿主 `tierGates.T4.requiredBatches` 验收硬门禁）；
-  - **`.ai-stack/`（L2）** = Java 游戏服务端通用编码规范、架构原则、17 项缺陷模式库、双轨验收方法论与 JVM 测试执行器（只读挂载）；
+  - **`.ai-stack/`（L2）** = Java 游戏服务端通用编码规范、架构原则、6 轴方案取舍框架、17 项缺陷模式库、双轨验收方法论与 JVM 测试执行器（只读挂载）；
   - **`.ai-workspace/context/`（L3，本目录）** = 本服 AI 日常开发的**唯一项目工程与业务知识真源**；
   - **`.ai-specs/`（动态规格层）** = 具体功能/大类专项的活规格、任务与验证证据（[功能规格索引](../../.ai-specs/README.md)）；
   - **宿主 `doc/`** = 面向人类研发/运维的部署指南、在线热修手册、历史专项加固档案与阶段性全景汇读本（AI 仅在做部署/热更/支付加固等专项时按需查阅，日常编码规范与 API 配方一律以本目录 + `.ai-stack/rules/` + 当前源码为准，不再与 `doc/` 双边同步）。
@@ -16,6 +16,8 @@
 | 文档 | 内容 |
 |---|---|
 | [project-summary.md](project-summary.md) | 工程全景、七模块与外部目录、JDK 25、虚拟线程与保存模型 |
+| [project-goals.md](project-goals.md) | 滚服混部承载画像、工程价值优先级与核心量化 SLO 红线（延迟、0-SQL 热路径、`1MiB/4MiB` 快照预算） |
+| [design-principles.md](design-principles.md) | 继承 L2 [tradeoff-rubric.md](../../.ai-stack/rules/tradeoff-rubric.md) + 本服六大高频两难方案默认取舍天平与人工拍板边界 |
 | [coding-style.md](coding-style.md) | 继承 L2 [coding-style-base.md](../../.ai-stack/rules/coding-style-base.md) + 本服 API、日志、异常与持久适配 |
 | [business-logic-pattern.md](business-logic-pattern.md) | 继承 L2 [architecture-principles.md](../../.ai-stack/rules/architecture-principles.md) + 本服模块与专题路由 |
 | [project-tooling.md](project-tooling.md) | Maven 编译、验证 Profile、T1–T4 存量验收资产同步、多 Agent 审核约定与多仓 Git 归属（含 `auto-push` 交付防漏清单） |
@@ -40,6 +42,7 @@
 ### 2.2 排查 Bug、测试验证与验收闭环
 | 我现在要做什么 | 优先必读 |
 |---|---|
+| **校准/演进项目目标与架构取舍原则、开发前多方案微实验证伪（Spike），或新游戏服冷启动逆向测绘无损接入** | [decision-compass](../../.ai-sop/skills/decision-compass/SKILL.md)、[empirical-research](../../.ai-sop/skills/empirical-research/SKILL.md)、[game-project-bootstrap](../../.ai-stack/skills/game-project-bootstrap/SKILL.md)、[tradeoff-rubric.md](../../.ai-stack/rules/tradeoff-rubric.md) |
 | **审批前设计漏洞反诘消歧（`01`/`06` 签字前 10 大边界快筛与同步契约补齐）** | [spec-grill](../skills/spec-grill/SKILL.md)、[design-contract-starter.md](../templates/design-contract-starter.md) |
 | **独立 Bug 排查、疑似误报分诊、三类进程日志定位与 4 个 JUnit 5 最小复现样板** | [debugging-playbook.md](debugging-playbook.md) |
 | **编写模拟客户端场景、使用白盒 SDK、双盲净室测试生成、有状态属性测试（Stateful PBT）或模块双轨验收（CONTRACT + MATRIX_SCAN）** | [client-test.md](client-test.md)、[clean-room-test-generator](../skills/clean-room-test-generator/SKILL.md)、[stateful-pbt-tester](../skills/stateful-pbt-tester/SKILL.md)、[module-acceptance-tester](../skills/module-acceptance-tester/SKILL.md) |
