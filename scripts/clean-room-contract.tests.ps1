@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # 校验 check-design-contract.ps1 三表契约门禁与 invoke-clean-room-sandbox.ps1 物理净室双盲隔离全生命周期正反例。
 $ErrorActionPreference = 'Stop'
 $aiRoot = Split-Path -Parent $PSScriptRoot
@@ -198,12 +198,20 @@ try {
     Assert-Check ($LASTEXITCODE -ne 0 -and $badVerifyOut -match 'CLEAN_ROOM_REFLECTION_BACKDOOR_DETECTED') "Reflection backdoor in clean room output must fail Verify: $badVerifyOut"
     Remove-Item -LiteralPath $badTestFile -Force
 
-    # 反例 2：往净室偷塞未授权源码文件，Verify 必须拦截
+    # 反例 2：往净室偷塞未授权源码文件（含隐藏/点文件），Verify 必须拦截
     $sneakFile = Join-Path $sandboxDir 'test-sdk/ItemHandler.java'
     [IO.File]::WriteAllText($sneakFile, 'class ItemHandler {}')
     $sneakOut = (& pwsh -NoProfile -File $sandboxScript -Action Verify -SandboxPath $sandboxDir 2>&1) | Out-String
     Assert-Check ($LASTEXITCODE -ne 0 -and $sneakOut -match 'CLEAN_ROOM_UNAUTHORIZED_FILE_INJECTED') "Unauthorized injected file must fail Verify: $sneakOut"
     Remove-Item -LiteralPath $sneakFile -Force
+
+    $hiddenSneakFile = Join-Path $sandboxDir 'test-sdk/.hidden_leak.java'
+    [IO.File]::WriteAllText($hiddenSneakFile, 'class HiddenLeak {}')
+    try { [IO.File]::SetAttributes($hiddenSneakFile, [IO.FileAttributes]::Hidden) } catch {}
+    $hiddenSneakOut = (& pwsh -NoProfile -File $sandboxScript -Action Verify -SandboxPath $sandboxDir 2>&1) | Out-String
+    Assert-Check ($LASTEXITCODE -ne 0 -and $hiddenSneakOut -match 'CLEAN_ROOM_UNAUTHORIZED_FILE_INJECTED') "Hidden unauthorized injected file must fail Verify: $hiddenSneakOut"
+    try { [IO.File]::SetAttributes($hiddenSneakFile, [IO.FileAttributes]::Normal) } catch {}
+    Remove-Item -LiteralPath $hiddenSneakFile -Force
 
     # 正例：写入合规净室测试源码，Verify 与 Clean 全部通过
     $goodTestFile = Join-Path $sandboxDir 'output/cn/game/demo/GoodCleanRoomTest.java'

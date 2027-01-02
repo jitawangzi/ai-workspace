@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # 校验 T2 存量质量铁笼防退化棘轮与回归测试防篡改门禁（run-t2-cage-ratchet.ps1）的写锁阻断、纯增量放行与模块自动感应路由。
 $ErrorActionPreference = 'Stop'
 
@@ -245,9 +245,34 @@ try {
     [IO.File]::WriteAllText($drawCageTest, ($staticInitTail + "`n"), $u)
     $staticInitOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -PlanOnly 2>&1) | Out-String
     Assert-Ratchet ($LASTEXITCODE -ne 0 -and $staticInitOut -match 'T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED') "Appending static initializer block must be blocked: $staticInitOut"
+
+    # 12. R3 D5-HIGH-03: single-line static { ... } and trailing-comment static { // ... MUST be blocked
+    $oneLineStaticTail = ($blankInjectLines[0..($blankInjectLines.Count - 2)] + @('    static { System.setProperty("x", "1"); }', '}')) -join "`n"
+    [IO.File]::WriteAllText($drawCageTest, ($oneLineStaticTail + "`n"), $u)
+    $oneLineStaticOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -PlanOnly 2>&1) | Out-String
+    Assert-Ratchet ($LASTEXITCODE -ne 0 -and $oneLineStaticOut -match 'T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED') "Single-line static initializer block must be blocked: $oneLineStaticOut"
     Invoke-GitQuiet $fakeHost @('checkout', '--', 'game/src/test/java/cn/game/games/net/game/module/draw/DrawQualityCageTest.java')
 
-    Write-Output 'T2_CAGE_RATCHET_TESTS_PASS: checks=11'
+    # 13. R3 D5-HIGH-03: deleted prod source file (D:) still routes to cage & mutation features; cross-package cage test is discovered
+    $crossArenaCage = Join-Path $fakeHost 'game/src/test/java/cn/game/games/net/cross/arena/ArenaQualityCageTest.java'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $crossArenaCage) -Force | Out-Null
+    [IO.File]::WriteAllText($crossArenaCage, "package cn.game.games.net.cross.arena;`npublic class ArenaQualityCageTest {}`n", $u)
+    $delAndCrossOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -PlanOnly -ChangedFiles 'D:game/src/main/java/cn/game/games/net/game/module/draw/DrawHandler.java,game/src/main/java/cn/game/games/net/cross/arena/ArenaService.java' 2>&1) | Out-String
+    Assert-Ratchet ($LASTEXITCODE -eq 0 -and $delAndCrossOut -match 'DrawQualityCageTest' -and $delAndCrossOut -match 'ArenaQualityCageTest' -and $delAndCrossOut -match 'mutationFeatures=1') "Deleted prod file and cross-package cage routing failed: $delAndCrossOut"
+    Remove-Item -LiteralPath $crossArenaCage -Force
+
+    # 14. R3 D5-HIGH-02/03: new ZeroBugR99RegressionTest mentioning @Disabled only inside comment is allowed, real @Disabled is blocked
+    $newRegTest = Join-Path $fakeHost 'game/src/test/java/cn/game/games/core/guard/ZeroBugR99RegressionTest.java'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $newRegTest) -Force | Out-Null
+    [IO.File]::WriteAllText($newRegTest, "package cn.game.games.core.guard;`n// note: never use @Disabled here`npublic class ZeroBugR99RegressionTest {}`n", $u)
+    $commentRegOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -PlanOnly 2>&1) | Out-String
+    Assert-Ratchet ($LASTEXITCODE -eq 0 -and $commentRegOut -match 'T2_CAGE_RATCHET_PLAN_READY') "Comment-only @Disabled in new ZeroBug*RegressionTest should be allowed: $commentRegOut"
+    [IO.File]::WriteAllText($newRegTest, "package cn.game.games.core.guard;`n@org.junit.jupiter.api.Disabled`npublic class ZeroBugR99RegressionTest {}`n", $u)
+    $realDisRegOut = (& pwsh -NoProfile -File $ratchetScript -RepoRoot $fakeHost -SpecsRoot $fakeSpecs -PlanOnly 2>&1) | Out-String
+    Assert-Ratchet ($LASTEXITCODE -ne 0 -and $realDisRegOut -match 'T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED') "Real @Disabled in new ZeroBug*RegressionTest must be blocked: $realDisRegOut"
+    Remove-Item -LiteralPath $newRegTest -Force
+
+    Write-Output 'T2_CAGE_RATCHET_TESTS_PASS: checks=14'
 } finally {
     if (Test-Path -LiteralPath $tempRoot) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

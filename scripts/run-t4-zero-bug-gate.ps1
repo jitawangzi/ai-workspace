@@ -209,14 +209,14 @@ foreach ($ln in ($unFencedNoHtml -split "`r?`n")) {
 $stmText = ($stmRows -join "`n")
 $pfsText = ($pfsRows -join "`n")
 $requiresStatefulPbt = ($stmRows.Count -ge 3) -and (
-    ($stmText -match '(跨天|周期|限购|上限|重置|刷新|冷却|保底|计数|次/日|次/周)') -or
+    ($stmText -match '(跨天|跨周期|跨周|跨月|日切|重置|限购|上限|NewDay|NewDay5|周期|保底|通行证|刷新|冷却|计数|次/日|次/周)') -or
     ($pfsText -match '(00:00|05:00|NewDay|NewDay5|懒重置|周期自愈)')
 )
 if ($requiresStatefulPbt -and $null -eq $pbtTarget) {
     throw "T4_GATE_PBT_TARGET_REQUIRED_FOR_STATEFUL_CONTRACT: 检测到多状态/跨周期契约特征（STM行数=$($stmRows.Count)），必须声明 <!-- pbt-target: {...} --> 并补齐 PlayerStatefulTestBase 属性测试 ($resolvedContractPath)"
 }
 
-$requiresDstOrQuint = ($pfsText -match '(跨服|CrossServer|LockUtil|AsyncUtils|COMMITTED_BUT_TIMEOUT|分布式锁|CrossRpc|跨进程|RPC)')
+$requiresDstOrQuint = ($pfsText -match '(跨服|分布式锁|CrossServer|CrossRpc|DistributedLock|LockUtil|AsyncUtils|Async|Future|CompletableFuture|COMMITTED_BUT_TIMEOUT|RPC\s*超时|独立表异步|跨进程|RPC)')
 if ($requiresDstOrQuint -and ($null -eq $dstTarget) -and ($null -eq $quintSpec)) {
     throw "T4_GATE_DST_TARGET_REQUIRED_FOR_ASYNC_OR_CROSS: 检测到 PFS-* 涉及跨服/异步锁/超时恢复特征，必须声明 <!-- dst-target: {...} --> 或 <!-- quint-spec: {...} --> ($resolvedContractPath)"
 }

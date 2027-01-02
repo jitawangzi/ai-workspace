@@ -137,19 +137,23 @@ if ($null -ne $ChangedFiles -and $ChangedFiles.Count -gt 0) {
     foreach ($se in (Get-GitChangedEntries -GitDir $effectiveSpecsRoot -Prefix '.ai-specs/' -Ref $specsRef)) { $changeEntries.Add($se) }
 }
 
-$protectedTestPattern = '(?i)(?:QualityCageTest|ExploitRegressionTest|ExploitTest|AcceptanceSuite|StatefulPbtTest|StatefulPropertyPlatformTest|ModuleAcceptancePlatformTest|ArchitectureGuardSuiteTest|RuntimeArchitectureGuardTest|ClientViewOraclePlatformTest|Wave5RuntimeSelfHealingTest|ZeroBugKitHostBridgeTest|ZeroBugBatchCEngineRegressionTest|ZeroBugBatchDDstAndCompatRegressionTest|ZeroBugR2RuntimeGuardRegressionTest|MutationGatePlatformTest|ExploitRedTeamPlatformTest|DeterministicSimulationPlatformTest|SwarmAndExhaustiveFaultTest|ActorEvictionAndSnapshotCompatTest)\.java$'
+$protectedTestPattern = '(?i)(?:QualityCageTest|ExploitRegressionTest|ExploitTest|AcceptanceSuite|StatefulPbtTest|StatefulPropertyPlatformTest|ModuleAcceptancePlatformTest|ArchitectureGuardSuiteTest|RuntimeArchitectureGuardTest|ClientViewOraclePlatformTest|Wave5RuntimeSelfHealingTest|ZeroBugKitHostBridgeTest|ZeroBug[A-Za-z0-9_]*RegressionTest|MutationGatePlatformTest|ExploitRedTeamPlatformTest|DeterministicSimulationPlatformTest|SwarmAndExhaustiveFaultTest|ActorEvictionAndSnapshotCompatTest)\.java$'
 $skipOrAbortPattern = '@\s*(?:org\.junit\.jupiter\.api\.)?Disabled\b|\bAssumptions\s*\.\s*(?:assume|abort)\b|\b(?:TestAbortedException|AssumptionViolatedException)\b'
 $lifecycleHookPattern = '@\s*(?:org\.junit\.jupiter\.api\.)?(?:BeforeEach|BeforeAll|AfterEach|AfterAll)\b|@\s*(?:org\.junit\.jupiter\.api\.extension\.)?RegisterExtension\b'
-$initBlockPattern = '(?m)^\s*(?:static\s*)?\{\s*$'
+$initBlockPattern = '(?m)^\s*(?:static\s*)?\{'
+
+function Strip-JavaComments([string]$Code) {
+    $noLine = [regex]::Replace($Code, '//[^\r\n]*', ' ')
+    return [regex]::Replace($noLine, '(?s)/\*.*?\*/', ' ')
+}
 
 function Assert-AddedHunkClean([System.Collections.Generic.List[string]]$AddedLines, [string]$RelPath) {
     if ($AddedLines.Count -eq 0) { return }
     $rawBlock = $AddedLines -join "`n"
-    if ($rawBlock -match $initBlockPattern) {
+    $compact = Strip-JavaComments -Code $rawBlock
+    if ($compact -match $initBlockPattern) {
         throw "T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED: 严禁向既有铁笼/平台守卫回归测试追加 static/实例初始化块以防劫持既有断言 ($RelPath)"
     }
-    $compact = [regex]::Replace($rawBlock, '//[^\r\n]*', ' ')
-    $compact = [regex]::Replace($compact, '(?s)/\*.*?\*/', ' ')
     if ($compact -match $skipOrAbortPattern) {
         throw "T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED: 严禁向既有铁笼/平台守卫回归测试注入 @Disabled、Assumptions 或 TestAbortedException 跳过逻辑 ($RelPath)"
     }
@@ -167,7 +171,7 @@ if (-not $AllowAuthorizedContractChange.IsPresent) {
             $existedInBase = Test-GitPathExistsAtRef -GitDir $entry.GitRoot -Ref $entryRef -RepoRelPath $entry.RepoRelPath
             if ((-not $existedInBase) -and ($st -in @('??', 'A', 'AM'))) {
                 $fullNew = Join-Path $entry.GitRoot $entry.RepoRelPath
-                if ((Test-Path -LiteralPath $fullNew -PathType Leaf) -and ([IO.File]::ReadAllText($fullNew, [Text.Encoding]::UTF8) -match $skipOrAbortPattern)) {
+                if ((Test-Path -LiteralPath $fullNew -PathType Leaf) -and ((Strip-JavaComments -Code ([IO.File]::ReadAllText($fullNew, [Text.Encoding]::UTF8))) -match $skipOrAbortPattern)) {
                     throw "T2_RATCHET_EXISTING_CAGE_TEST_TAMPERED: 新增铁笼/平台守卫/红队回归测试禁止包含 @Disabled、Assumptions 或 TestAbortedException 跳过逻辑 ($p)"
                 }
                 continue
@@ -259,7 +263,7 @@ if (Test-Path -LiteralPath $gameTestJavaRoot -PathType Container) {
         if (-not $full.StartsWith($normTestRoot, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
         $relJava = $full.Substring($normTestRoot.Length) -replace '\\', '/'
         $fqcn = ($relJava -replace '\.java$', '') -replace '/', '.'
-        if ($relJava -match '^cn/game/games/net/game/module/([^/]+)/') {
+        if ($relJava -match '^cn/game/games/net/(?:game/module|cross)/([^/]+)/') {
             Add-ModuleSuiteMapping -ModuleKey $Matches[1] -SuiteFqcn $fqcn
         }
     }
@@ -324,7 +328,6 @@ $selectedMutationFeatures = [System.Collections.Generic.HashSet[string]]::new([S
 
 foreach ($entry in $changeEntries) {
     $p = $entry.Path
-    if ($entry.Status -eq 'D') { continue }
     if ($p -match '^game/src/main/java/cn/game/games/net/game/module/([^/]+)/') {
         $modKey = $Matches[1].ToLowerInvariant()
         if ($moduleToCageSuites.ContainsKey($modKey)) {
@@ -336,7 +339,7 @@ foreach ($entry in $changeEntries) {
             foreach ($s in $moduleToCageSuites[$crossKey]) { [void]$selectedCageSuites.Add($s) }
         }
     }
-    if ($p -match '^game/src/test/java/(cn/game/.*QualityCageTest)\.java$') {
+    if ($entry.Status -ne 'D' -and $p -match '^game/src/test/java/(cn/game/.*QualityCageTest)\.java$') {
         [void]$selectedCageSuites.Add(($Matches[1] -replace '/', '.'))
     }
     if ($p -match '^(?:game|core|util|login|protocol|hotupdate-agent)/src/main/java/(cn/game/.+)\.java$') {

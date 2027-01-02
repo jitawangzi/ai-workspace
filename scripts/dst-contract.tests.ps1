@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # 校验 TC-DST-07：Quint 形式化规约双模式门禁与 check-design-contract.ps1（dst-target / quint-spec）正反例回归。
 $ErrorActionPreference = 'Stop'
 $aiRoot = Split-Path -Parent $PSScriptRoot
@@ -270,6 +270,14 @@ $validTables
 
         $hostRootCompatOut = (& pwsh -NoProfile -File $quintScript -ContractPath $platformContract -HostRoot $hostRoot 2>&1) | Out-String
         Assert-DstCheck ($LASTEXITCODE -eq 0 -and $hostRootCompatOut -match 'QUINT_CHECK_PASS') "check-quint-spec.ps1 must accept -HostRoot parameter cleanly: $hostRootCompatOut"
+
+        # 5d. R3 D5-LOW-01: 多文件 Quint 规约支持分散在不同 .qnt 中的不变量联合校验
+        $qMultiA = Join-Path $tempRoot 'multi_a.qnt'
+        $qMultiB = Join-Path $tempRoot 'multi_b.qnt'
+        [IO.File]::WriteAllText($qMultiA, "module MultiA {`n  var a: int`n  action init = { a' = 0 }`n  action step = { a' = a }`n  val InvA = a >= 0`n}`n", [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($qMultiB, "module MultiB {`n  var b: int`n  action init = { b' = 0 }`n  action step = { b' = b }`n  val InvB = b >= 0`n}`n", [Text.UTF8Encoding]::new($false))
+        $multiOut = (& pwsh -NoProfile -File $quintScript -SpecPath "$qMultiA,$qMultiB" -Invariants 'InvA,InvB' 2>&1) | Out-String
+        Assert-DstCheck ($LASTEXITCODE -eq 0 -and $multiOut -match 'QUINT_CHECK_PASS' -and $multiOut -match 'files=2\s+invariants=2') "Multi-file Quint specs with disjoint invariants must pass: $multiOut"
 
         Write-Output "DST_CONTRACT_TESTS_PASS: malformedQuintBlocked=$malformedBlocked invalidMetadataBlocked=$invalidMetaBlocked"
     } finally {

@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
     物理净室双盲测试隔离沙盒投影、防越界审计与测试产物受控回填工具（不触碰 .ai-sop / .ai-stack 只读层）。
@@ -467,8 +467,8 @@ function Invoke-VerifyCleanRoom([string]$RootDir, [object]$ManifestObj) {
         [void]$forbiddenSimpleSet.Add($simple)
     }
 
-    # 检查非 output/ 区域绝不允许被偷塞任何未登记源码文件（如被测业务实现类）
-    foreach ($f in (Get-ChildItem -LiteralPath $RootDir -Recurse -File)) {
+    # 检查非 output/ 区域绝不允许被偷塞任何未登记源码文件（含隐藏/点文件，防止隐藏注入绕过）
+    foreach ($f in (Get-ChildItem -LiteralPath $RootDir -Recurse -File -Force)) {
         $rel = [IO.Path]::GetRelativePath($RootDir, $f.FullName).Replace('\', '/')
         if ($rel.StartsWith('output/', [System.StringComparison]::OrdinalIgnoreCase)) {
             continue
@@ -478,9 +478,9 @@ function Invoke-VerifyCleanRoom([string]$RootDir, [object]$ManifestObj) {
         }
     }
 
-    # 对 output/ 下生成的测试文件做第一道脚本级快速静态红线核验（回填编译期再叠加 JavaParser CleanRoomIsolationVerifier 深度 AST 门禁）
+    # 对 output/ 下生成的测试文件做第一道脚本级快速静态红线核验（含隐藏/点文件，回填编译期再叠加 JavaParser CleanRoomIsolationVerifier 深度 AST 门禁）
     $outputDir = Join-Path $RootDir 'output'
-    $generatedTests = @(Get-ChildItem -LiteralPath $outputDir -Recurse -File -Filter '*.java' -ErrorAction SilentlyContinue)
+    $generatedTests = @(Get-ChildItem -LiteralPath $outputDir -Recurse -File -Force -Filter '*.java' -ErrorAction SilentlyContinue)
     foreach ($gt in $generatedTests) {
         $baseName = [IO.Path]::GetFileNameWithoutExtension($gt.Name)
         if ($forbiddenSimpleSet.Contains($baseName)) {
