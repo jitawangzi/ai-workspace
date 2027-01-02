@@ -86,5 +86,12 @@
   "cn.game.games.core.guard.ZeroBugR3TradeoffsRegressionTest#testTradeoff07L2ProtocolExploitFuzzerCrossEntityConcurrentFloodViaHostAdapter",
   "cn.game.games.core.guard.ZeroBugR3TradeoffsRegressionTest#testTradeoff09HostClockAdapterClearFixedTimeUnloadsClockBeforeModeRejection",
   "cn.game.games.core.guard.ZeroBugR3TradeoffsRegressionTest#testTradeoff10DeterministicRpcTransportLoadBalancerFiltersRegisteredServiceNodes",
-  "cn.game.games.core.guard.ZeroBugR3TradeoffsRegressionTest#testTradeoff12SnapshotCompatVerifierRejectsOrphanSnapshotFiles"
+  "cn.game.games.core.guard.ZeroBugR3TradeoffsRegressionTest#testTradeoff12SnapshotCompatVerifierRejectsOrphanSnapshotFiles",
+  "cn.game.games.core.guard.ZeroBugR4RuntimeGuardRegressionTest#testD1High01FrozenLogoutRaceResetsLogoutingAndStrictEvictionFails",
+  "cn.game.games.core.guard.ZeroBugR4RuntimeGuardRegressionTest#testD1High02HeadPortraitAndHeroSkinAddRepeatedUseDerivedResourcesAndNullGuard",
+  "cn.game.games.core.guard.ZeroBugR4RuntimeGuardRegressionTest#testD1High03HeroModuleRefreshFreeDayHeroUsesSuperAddWithoutDuplicateConversion",
+  "cn.game.games.core.guard.ZeroBugR4RuntimeGuardRegressionTest#testD1High04AndMed03OpsRepairOwnedRouteDeleteAndFatalInvariantRethrow",
+  "cn.game.games.core.guard.ZeroBugR4RuntimeGuardRegressionTest#testD1Low02ClampPositiveLongMultiplyExactBoundary",
+  "cn.game.games.core.guard.ZeroBugR4RuntimeGuardRegressionTest#testD1Med01AndMed02GuardOpsUnfreezeRbacAndGmWebParserAlignment",
+  "cn.game.games.core.guard.ZeroBugR4RuntimeGuardRegressionTest#testD1Low01AndLow03BubbledInnerAnomalyOverOuterLogicExceptionAndDateUtilOverflow"
 ]
