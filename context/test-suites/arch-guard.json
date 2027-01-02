@@ -93,5 +93,12 @@
   "cn.game.games.core.guard.ZeroBugR4RuntimeGuardRegressionTest#testD1High04AndMed03OpsRepairOwnedRouteDeleteAndFatalInvariantRethrow",
   "cn.game.games.core.guard.ZeroBugR4RuntimeGuardRegressionTest#testD1Low02ClampPositiveLongMultiplyExactBoundary",
   "cn.game.games.core.guard.ZeroBugR4RuntimeGuardRegressionTest#testD1Med01AndMed02GuardOpsUnfreezeRbacAndGmWebParserAlignment",
-  "cn.game.games.core.guard.ZeroBugR4RuntimeGuardRegressionTest#testD1Low01AndLow03BubbledInnerAnomalyOverOuterLogicExceptionAndDateUtilOverflow"
+  "cn.game.games.core.guard.ZeroBugR4RuntimeGuardRegressionTest#testD1Low01AndLow03BubbledInnerAnomalyOverOuterLogicExceptionAndDateUtilOverflow",
+  "cn.game.games.core.guard.ZeroBugR4EngineAndPbtRegressionTest#testD2Crit01InProcessAcceptanceKitProtectsProdAndInitializedSegmentService",
+  "cn.game.games.core.guard.ZeroBugR4EngineAndPbtRegressionTest#testD2High01To03AndMed01CleanRoomIsolationHardening",
+  "cn.game.games.core.guard.ZeroBugR4EngineAndPbtRegressionTest#testD2High04AndMed05ArchScannerBlocksSetCurrencyMapAndMapWrapperContainers",
+  "cn.game.games.core.guard.ZeroBugR4EngineAndPbtRegressionTest#testD2Med02ArbitrageScannerRepeatableBundleExcludesNonRepeatableItemEdges",
+  "cn.game.games.core.guard.ZeroBugR4EngineAndPbtRegressionTest#testD2Med03AndMed04AfterEachWatchdogDisarmAndReportContractMatrixEmptyChecks",
+  "cn.game.games.core.guard.ZeroBugR4EngineAndPbtRegressionTest#testD3High01AndMed02StatefulFixedClockPropagationAndDisableAllEvilActions",
+  "cn.game.games.core.guard.ZeroBugR4EngineAndPbtRegressionTest#testD3Med03AndLow02HostStandaloneSimStoreAndViewFieldLivenessCleanup"
 ]
